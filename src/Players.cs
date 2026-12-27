@@ -90,6 +90,7 @@ namespace GearBlocksMultiplayer
             if (seat != World.NoPart) KeepSeatMine(seat);
             CheckSeats();
             AssignControls();
+            Follow();
         }
 
         private ushort SeatOf(byte player) => _seats.TryGetValue(player, out ushort p) ? p : World.NoPart;
@@ -203,6 +204,30 @@ namespace GearBlocksMultiplayer
                 someone = true;
             }
             return !someone && t.User == Me;
+        }
+
+        /// <summary>Does it answer to a player who is not the host?</summary>
+        private bool DrivenByGuest(ConstructionTrack t)
+        {
+            bool someone = false;
+            foreach (var s in _seats)
+            {
+                if (TrackOf(s.Value) != t) continue;
+                if (s.Key != 0) return true;
+                someone = true;
+            }
+            return !someone && t.User != 0;
+        }
+
+        /// <summary>Ten times per second: which vehicles are simulated by their driver too.</summary>
+        private void Follow()
+        {
+            foreach (var t in World.Tracks.Values)
+            {
+                bool drivable = !t.IsCharacter && !t.Frozen && t.Controls.Count > 0 && t.Controls.Any(c => c.IsActivated);
+                if (_session.IsHost) t.Followed = drivable && t.Composites.Count <= Prediction.MaxComposites && DrivenByGuest(t);
+                else World.SetPredicted(t, drivable && Plugin.Predict.Value && CanControl(t));
+            }
         }
 
         public void AssignControls()

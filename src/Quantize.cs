@@ -53,6 +53,19 @@ namespace GearBlocksMultiplayer
             return v;
         }
 
+        /// <summary>Half precision, for velocities.</summary>
+        public static void WriteSmallVector(Writer w, Vector3 v)
+        {
+            w.Write(BitConverter.HalfToInt16Bits((Half)v.x)); w.Write(BitConverter.HalfToInt16Bits((Half)v.y)); w.Write(BitConverter.HalfToInt16Bits((Half)v.z));
+        }
+
+        public static Vector3 ReadSmallVector(Reader r)
+        {
+            var v = new Vector3((float)BitConverter.Int16BitsToHalf(r.ReadInt16()), (float)BitConverter.Int16BitsToHalf(r.ReadInt16()), (float)BitConverter.Int16BitsToHalf(r.ReadInt16()));
+            if (!IsFinite(v)) throw new System.IO.InvalidDataException("Bad vector");
+            return v;
+        }
+
         public static bool IsFinite(Vector3 v) => float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
     }
 }

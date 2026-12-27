@@ -49,7 +49,7 @@ namespace GearBlocksMultiplayer
         private static bool _rejoin;
         private static int _photo;
 
-        private static List<Step> Script() => Scenario == "b" ? ScriptB() : Scenario == "c" ? ScriptC() : Scenario == "d" ? ScriptD() : Scenario == "e" ? ScriptE() : Scenario == "f" ? ScriptF() : Scenario == "g" ? ScriptG() : Scenario == "h" ? ScriptH() : Host
+        private static List<Step> Script() => Scenario == "b" ? ScriptB() : Scenario == "c" ? ScriptC() : Scenario == "d" ? ScriptD() : Scenario == "e" ? ScriptE() : Scenario == "f" ? ScriptF() : Scenario == "g" ? ScriptG() : Scenario == "h" ? ScriptH() : Scenario == "i" ? ScriptI() : Host
             ? new List<Step>
             {
                 new Step { At = 2, Name = "spawn go-kart", Run = () => Spawn("Go-kart", 6, 6) },
@@ -187,6 +187,64 @@ namespace GearBlocksMultiplayer
             foreach (var s in new[] { 6, 8, 9, 10, 11, 12, 13 }) l.Add(new Step { At = s + 0.5, Name = "seat distance", Run = () => Say("guest to seat: " + SeatDistance().ToString("0.000", CultureInfo.InvariantCulture)) });
             l.Add(new Step { At = 15, Name = "end", Run = ReportPaint });
             return l.OrderBy(s => s.At).ToList();
+        }
+
+        // ---- i: time between a control and what the driver sees, and how smooth it is (GBMP_LAG = delay in each direction, in ms)
+
+        private static string _reacting;
+        private static double _pressedAt, _lastFrame;
+        private static Vector3 _pressedFrom, _lastPosition, _lastVelocity;
+        private static float _worstJolt;
+        private static bool _watching;
+
+        private static Vector3 Body(float z)
+        {
+            var t = VehicleAt(z);
+            return t.ByKey[t.ByKey.Keys.Min()].Transform.position;
+        }
+
+        private static void Press(string what, float value)
+        {
+            float mine = Host ? HostZ : GuestZ;
+            _reacting = what; _pressedAt = Session.Now; _pressedFrom = Body(mine);
+            foreach (var c in Controls(VehicleAt(mine))) if (c.IsLocalPlayerControlling) c.SetControlValue(value);
+        }
+
+        private static void WatchVehicle()
+        {
+            if (Scenario != "i" || Session.Current == null || !_watching) return;
+            var p = Body(Host ? HostZ : GuestZ);
+            double now = Session.Now, dt = now - _lastFrame;
+            if (_reacting != null && Pose3.SqrLength(Pose3.Sub(p, _pressedFrom)) > 0.02f * 0.02f)
+            {
+                Say($"REACT {_reacting}: {((now - _pressedAt) * 1000).ToString("0", CultureInfo.InvariantCulture)} ms");
+                _reacting = null;
+            }
+            if (_lastFrame > 0 && dt > 0.001 && dt < 0.1)
+            {
+                var d = Pose3.Sub(p, _lastPosition);
+                var v = new Vector3((float)(d.x / dt), (float)(d.y / dt), (float)(d.z / dt));
+                float jolt = (float)Math.Sqrt(Pose3.SqrLength(Pose3.Sub(v, _lastVelocity))) * (float)dt;
+                if (jolt > _worstJolt) _worstJolt = jolt;
+                _lastVelocity = v;
+            }
+            _lastPosition = p; _lastFrame = now;
+        }
+
+        private static List<Step> ScriptI()
+        {
+            float mine = Host ? HostZ : GuestZ;
+            string me = Host ? "host" : "guest";
+            return new List<Step>
+            {
+                new Step { At = 1, Name = "spawn", Run = () => Spawn("Go-kart", 0, mine) },
+                new Step { At = 3, Name = "unfreeze", Run = () => Ops.OnToggleConstructionsFrozen(Ids(VehicleAt(mine).Id)) },
+                new Step { At = 5, Name = "sit", Run = () => UseSeat(VehicleAt(mine)) },
+                new Step { At = 7.5, Name = "press", Run = () => { _watching = true; Press(me + " starts", 1f); } },
+                new Step { At = 9.5, Name = "release", Run = () => { foreach (var c in Controls(VehicleAt(mine))) if (c.IsLocalPlayerControlling) c.SetControlValue(0f); } },
+                new Step { At = 13, Name = "smooth", Run = () => { Say($"SMOOTH {me}: worst jolt {(_worstJolt * 100).ToString("0.0", CultureInfo.InvariantCulture)} cm in one frame, predicted={(VehicleAt(mine).Prediction == null ? "no" : $"yes corrections={VehicleAt(mine).Prediction.Corrections} repairs={VehicleAt(mine).Prediction.Repairs} gap={VehicleAt(mine).Prediction.Gap * 100:0.0} cm")}, {(Session.Current.Peers.Count > 0 ? Session.Current.Peers[0].Ping : 0).ToString("0")} ms ping"); _watching = false; } },
+                new Step { At = 14, Name = "end", Run = ReportPaint },
+            };
         }
 
         // ---- h: building with the builder tool: take a part off, move it away, bring it back, attach it again
@@ -513,6 +571,7 @@ namespace GearBlocksMultiplayer
                 Say("STEP " + st.Name);
                 try { st.Run(); } catch (Exception e) { Log.Error("[TEST] step failed: " + e); }
             }
+            WatchVehicle();
             long tick = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000;
             if (tick != _lastTick) { _lastTick = tick; Dump(s, tick); }
         }

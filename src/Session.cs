@@ -60,6 +60,7 @@ namespace GearBlocksMultiplayer
         private List<VariableAssetBase> _variables;
         private Dictionary<ushort, (byte editor, byte user)> _snapshotOwners;
         private ushort _baseConstruction, _basePart;
+        private bool _halfTick;
         private bool _loadingSnapshot;
         private Reader _nextSnapshot; // received while the previous one was still loading
         private readonly string _password;
@@ -307,7 +308,12 @@ namespace GearBlocksMultiplayer
             switch (msg)
             {
                 case Msg.Ping: { var w = new Writer(Msg.Pong); w.Write(r.ReadDouble()); SendTo(p, w.Done()); break; }
-                case Msg.Pong: p.Ping = (Now - r.ReadDouble()) * 1000; break;
+                case Msg.Pong:
+                {
+                    double ping = (Now - r.ReadDouble()) * 1000;
+                    p.Ping = p.Ping == 0 || ping < p.Ping ? ping : p.Ping + (ping - p.Ping) * 0.2; // mostly the fastest ones: the others waited somewhere
+                    break;
+                }
                 case Msg.Chat: OnChat(p, r); break;
                 case Msg.Rpc: OnRpc(p, r); break;
                 case Msg.Poses when IsHost: OnState(p, Raw(r), true); break;
@@ -720,9 +726,10 @@ namespace GearBlocksMultiplayer
             {
                 World.Refresh(t);
                 if (t.Owner != MyId) continue;
+                if (!exact && !t.Followed && _halfTick) continue;
                 if (exact && (t.IsCharacter || !t.Frozen || !HasMoved(t))) continue;
                 ushort reference = t.IsCharacter ? seat : World.NoPart;
-                bool force = t.ForceSend || exact;
+                bool force = t.ForceSend || exact || t.Followed;
                 t.ForceSend = false;
                 if (exact) t.Moved = false;
                 int countAt = -1; ushort count = 0; Vector3 origin = default;
@@ -744,7 +751,7 @@ namespace GearBlocksMultiplayer
                     {
                         if (countAt >= 0) w.PatchUInt16(countAt, count);
                         w ??= BeginState(exact ? Msg.Poses : Msg.State);
-                        w.Write(t.Id); w.Write(reference);
+                        w.Write(t.Id); w.Write(reference); w.Write(t.Followed);
                         countAt = w.Length; count = 0;
                         w.Write((ushort)0);
                         origin = pose.P; d = default;
@@ -755,6 +762,11 @@ namespace GearBlocksMultiplayer
                     w.Write((short)Math.Round(d.y / Quantize.PositionStep));
                     w.Write((short)Math.Round(d.z / Quantize.PositionStep));
                     Quantize.WriteRotation(w, pose.R);
+                    if (t.Followed)
+                    {
+                        Quantize.WriteSmallVector(w, c.Body.linearVelocity);
+                        Quantize.WriteSmallVector(w, c.Body.angularVelocity);
+                    }
                     count++;
                 }
                 if (countAt >= 0) w.PatchUInt16(countAt, count);
@@ -789,6 +801,7 @@ namespace GearBlocksMultiplayer
             {
                 var t = World.Find(r.ReadUInt16());
                 ushort reference = r.ReadUInt16();
+                bool followed = r.ReadBoolean();
                 int n = r.ReadUInt16();
                 var origin = Quantize.ReadVector(r);
                 bool accept = t != null && t.Owner == sender && sender != MyId;
@@ -798,14 +811,18 @@ namespace GearBlocksMultiplayer
                     ushort key = r.ReadUInt16();
                     var d = new Vector3(r.ReadInt16() * Quantize.PositionStep, r.ReadInt16() * Quantize.PositionStep, r.ReadInt16() * Quantize.PositionStep);
                     var q = Quantize.ReadRotation(r);
+                    Vector3 linear = default, angular = default;
+                    if (followed) { linear = Quantize.ReadSmallVector(r); angular = Quantize.ReadSmallVector(r); }
                     if (accept && t.ByKey.TryGetValue(key, out var c))
                     {
                         c.Push(new Sample { Time = time, Pose = new Pose3(Pose3.Add(origin, d), q), Ref = reference }, interval);
+                        c.HostVelocity = linear; c.HostAngular = angular; c.HasVelocity = followed;
                         SamplesIn++;
                     }
                     else SamplesRefused++;
                 }
                 if (accept && exact) World.Snap(t);
+                if (accept && t.Prediction != null) t.Prediction.OnHostPose(time - from.ClockOffset - from.Ping / 1000);
             }
             if (exact) Physics.SyncTransforms();
         }
@@ -990,7 +1007,13 @@ namespace GearBlocksMultiplayer
                 World.Watch(Plugin.SharedBuilding.Value);
             }
             Players.Flush();
-            if (Now >= _nextState) { _nextState = Math.Max(_nextState + 1.0 / Plugin.SendRate.Value, Now); SendPoses(false); }
+            if (Now >= _nextState)
+            {
+                // Vehicles driven by guests go out twice as often as the rest.
+                _nextState = Math.Max(_nextState + 0.5 / Plugin.SendRate.Value, Now);
+                _halfTick = !_halfTick;
+                SendPoses(false);
+            }
             if (IsHost && Now >= _nextDigest) { _nextDigest = Now + DigestPeriod; SendDigest(); SendVariables(); }
         }
 

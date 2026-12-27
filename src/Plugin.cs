@@ -16,7 +16,7 @@ namespace GearBlocksMultiplayer
 
         internal static ConfigEntry<KeyCode> MenuKey;
         internal static ConfigEntry<int> Port, SendRate, InterpolationDelay;
-        internal static ConfigEntry<bool> AllowIp, SharedBuilding;
+        internal static ConfigEntry<bool> AllowIp, SharedBuilding, Predict;
         internal static ConfigEntry<string> LastAddress;
 
         public override void Load()
@@ -25,6 +25,7 @@ namespace GearBlocksMultiplayer
             MenuKey = Config.Bind("Interface", "MenuKey", KeyCode.F8, "Touche qui ouvre le menu multijoueur");
             SharedBuilding = Config.Bind("Jeu", "SharedBuilding", true, "Pouvoir modifier une construction gelee par un autre joueur");
             AllowIp = Config.Bind("Reseau", "AllowIp", false, "Accepter aussi les connexions par adresse IP quand on heberge");
+            Predict = Config.Bind("Reseau", "PredictOwnVehicle", true, "Invite : simuler aussi sur ce PC le vehicule conduit, pour qu'il reagisse tout de suite");
             Port = Config.Bind("Reseau", "Port", 27886, "Port TCP des connexions par adresse IP");
             LastAddress = Config.Bind("Reseau", "LastAddress", "127.0.0.1", "Derniere adresse utilisee");
             SendRate = Config.Bind("Reseau", "UpdatesPerSecond", 30, new ConfigDescription("Positions envoyees par seconde", new AcceptableValueRange<int>(5, 60)));

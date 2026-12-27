@@ -27,6 +27,10 @@ namespace GearBlocksMultiplayer
         private int _count;
         public Pose3 Applied; public bool HasApplied;
 
+        // Said by the host for the vehicles driven by guests
+        public Vector3 HostVelocity, HostAngular;
+        public bool HasVelocity;
+
         public Pose3 Current { get { Transform.GetPositionAndRotation(out var p, out var r); return new Pose3(p, r); } }
 
         public void Push(Sample s, double interval)
@@ -101,6 +105,11 @@ namespace GearBlocksMultiplayer
         public uint Hash;
         public float Shape;
         public bool ShapeDirty = true;
+        /// <summary>Host: driven by a guest, whose machine needs to know precisely what it does.</summary>
+        public bool Followed;
+        /// <summary>Guest: simulated here as well, because the local player drives it.</summary>
+        public Prediction Prediction;
+        public double PredictAfter;
         /// <summary>Has moved since its exact pose was last sent.</summary>
         public bool Moved = true;
         public int PartCount;
@@ -281,6 +290,17 @@ namespace GearBlocksMultiplayer
             return x;
         }
 
+        public void SetPredicted(ConstructionTrack t, bool wanted)
+        {
+            if (t.Prediction != null && (!wanted || t.Prediction.Failed || !t.Prediction.Follows()))
+            {
+                if (t.Prediction.Failed) t.PredictAfter = t.Prediction.RetryAt;
+                if (t.Owner != Me) t.Prediction.End();
+                t.Prediction = null;
+            }
+            if (wanted && t.Prediction == null && Session.Now >= t.PredictAfter) t.Prediction = Prediction.Begin(t);
+        }
+
         /// <summary>Puts it where its owner has just said it is, without waiting for the interpolation.</summary>
         public void Snap(ConstructionTrack t)
         {
@@ -377,6 +397,7 @@ namespace GearBlocksMultiplayer
                     {
                         if (pass == 0) Refresh(t); // may give it back to this machine
                         if (t.Owner == Me) continue;
+                        if (t.Prediction != null) { if (pass == 0) t.Prediction.Step(); continue; }
                         double time = renderTime(t.Owner);
                         foreach (var c in t.Composites)
                         {
