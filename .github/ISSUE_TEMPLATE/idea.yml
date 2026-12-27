@@ -1,0 +1,11 @@
+name: Idée / Idea
+description: Proposer une amélioration / Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Ton idée / Your idea
+      description: À quoi servirait-elle en jeu ? / What would it be used for in the game?
+    validations:
+      required: true

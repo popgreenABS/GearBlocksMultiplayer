@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" role="img" aria-label="GearBlocks Multiplayer">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10151C"/><stop offset="1" stop-color="#1C2733"/></linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#FFFFFF" stroke-opacity=".045"/></pattern>
+    <clipPath id="card"><rect width="1280" height="360" rx="18"/></clipPath>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1280" height="360" fill="url(#bg)"/><rect width="1280" height="360" fill="url(#grid)"/>
+    <path d="M1018.8 153.2L1045.0 146.7L1049.7 157.8L1026.8 172.1L1030.5 188.4L1057.4 191.2L1058.0 203.3L1031.5 208.8L1029.5 225.4L1053.8 237.3L1050.2 248.8L1023.5 245.0L1015.9 259.9L1034.6 279.3L1027.3 288.9L1003.5 276.2L991.3 287.6L1002.3 312.2L992.1 318.8L974.1 298.7L958.7 305.2L960.6 332.1L948.8 334.8L938.8 309.8L922.1 310.6L914.6 336.6L902.6 335.1L901.8 308.1L885.8 303.2L869.9 325.0L859.2 319.5L867.6 293.9L854.2 283.8L831.8 298.9L823.6 290.0L840.3 268.8L831.2 254.8L805.0 261.3L800.3 250.2L823.2 235.9L819.5 219.6L792.6 216.8L792.0 204.7L818.5 199.2L820.5 182.6L796.2 170.7L799.8 159.2L826.5 163.0L834.1 148.1L815.4 128.7L822.7 119.1L846.5 131.8L858.7 120.4L847.7 95.8L857.9 89.2L875.9 109.3L891.3 102.8L889.4 75.9L901.2 73.2L911.2 98.2L927.9 97.4L935.4 71.4L947.4 72.9L948.2 99.9L964.2 104.8L980.1 83.0L990.8 88.5L982.4 114.1L995.8 124.2L1018.2 109.1L1026.4 118.0L1009.7 139.2Z" fill="#E8713A"/><circle cx="925" cy="204" r="83" fill="#10151C"/>
+    <path d="M1050.8 142.4L1023.8 142.9L1022.1 130.4L1048.2 123.6L1050.1 108.1L1026.5 95.1L1031.2 83.4L1057.2 90.6L1066.6 78.1L1052.7 55.0L1062.6 47.3L1081.6 66.5L1095.9 60.4L1095.4 33.4L1107.8 31.7L1114.7 57.8L1130.1 59.7L1143.2 36.1L1154.8 40.8L1147.7 66.9L1160.1 76.2L1183.2 62.3L1191.0 72.2L1171.8 91.2L1177.8 105.5L1204.8 105.0L1206.6 117.5L1180.5 124.3L1178.5 139.8L1202.2 152.8L1197.4 164.5L1171.4 157.4L1162.0 169.8L1176.0 192.9L1166.0 200.6L1147.1 181.4L1132.7 187.5L1133.3 214.5L1120.8 216.2L1113.9 190.1L1098.5 188.2L1085.5 211.8L1073.8 207.1L1080.9 181.1L1068.5 171.7L1045.4 185.6L1037.7 175.7L1056.8 156.7Z" fill="#3C8DF0"/><circle cx="1114.3" cy="124.0" r="50" fill="#10151C"/>
+    <g fill="#F7B08E"><circle cx="925.0" cy="175.1" r="22.3"/><path d="M886.8 240.9a38.2 38.2 0 0 1 76.3 0v9.5h-76.3z"/></g>
+    <g fill="#A9CDFB"><circle cx="1114.3" cy="107.1" r="13.4"/><path d="M1091.3 146.8a23.0 23.0 0 0 1 46.1 0v5.8h-46.1z"/></g>
+    <g font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+      <text x="72" y="162" font-size="82" font-weight="700" fill="#FFFFFF" letter-spacing="-1.5">GearBlocks</text>
+      <text x="72" y="236" font-size="60" font-weight="300" fill="#F0935F">Multiplayer</text>
+      <text x="76" y="288" font-size="23" fill="#9FB0C3">Construire et conduire ensemble, en ligne ou en réseau local</text>
+    </g>
+  </g>
+</svg>

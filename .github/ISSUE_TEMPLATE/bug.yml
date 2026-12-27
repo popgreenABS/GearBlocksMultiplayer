@@ -1,0 +1,36 @@
+name: Problème / Bug
+description: Quelque chose ne marche pas / Something does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Que s'est-il passé ? / What happened?
+      description: Ce que tu faisais, ce que tu as vu, ce que tu attendais. / What you did, saw and expected.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "GearBlocks 0.8.9826, mod 0.1.0, BepInEx be.794"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connexion / Connection
+      options: [Steam, IP, Je ne sais pas / I do not know]
+    validations:
+      required: true
+  - type: input
+    id: players
+    attributes:
+      label: Nombre de joueurs / Number of players
+  - type: textarea
+    id: logs
+    attributes:
+      label: Journaux / Logs
+      description: |
+        Glisse ici le fichier `BepInEx/LogOutput.log` de chaque joueur. Il contient les pseudos : relis-le avant.
+        Drop here `BepInEx/LogOutput.log` from every player. It contains player names: read it first.
