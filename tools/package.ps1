@@ -26,7 +26,15 @@ Copy-Item "$root\LICENSE" "$plugin\LICENSE.txt"
 New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 $zip = "$root\dist\GearBlocksMultiplayer-$version.zip"
 Remove-Item $zip -ErrorAction SilentlyContinue
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
+# Entry by entry: Windows PowerShell would write "\" in the paths, which some tools do not understand.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+try {
+    foreach ($file in Get-ChildItem $stage -Recurse -File) {
+        $name = $file.FullName.Substring($stage.Length + 1).Replace('\', '/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $name)
+    }
+}
+finally { $archive.Dispose() }
 "$zip"
 "SHA-256: $((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())"
