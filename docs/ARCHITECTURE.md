@@ -43,6 +43,26 @@ Deux exceptions, où la physique n'intervient pas :
 Les invités envoient à l'hôte ce qui agit sur la physique : touches et axes, volants et leviers tenus à la souris, objets attrapés ou poussés. Pour
 ces derniers, l'hôte exécute le code du jeu depuis un point de visée qui suit celui de l'invité.
 
+### Réagir sans attendre l'hôte
+
+Une commande d'invité met un aller-retour à produire un effet visible. Le véhicule qu'il conduit est donc **prédit** : son PC le simule aussi, dès
+l'appui sur la touche.
+
+L'hôte reste la référence. Ses positions datent d'un aller-retour : elles sont comparées à celle qu'avait le véhicule chez l'invité *à ce moment-là*,
+grâce à un historique. L'écart est absorbé en une fraction de seconde, en déplaçant le véhicule d'un bloc pour ne pas perturber ses mécanismes.
+
+- Écart de plus de 3 m ou de 40 degrés, ou mécanisme durablement différent : tout est remis comme chez l'hôte.
+- Cinq fois en dix secondes : la prédiction s'arrête quinze secondes, et le véhicule est affiché comme les autres.
+
+Pour ces véhicules, l'hôte envoie aussi les vitesses, deux fois plus souvent.
+
+### Construire à plusieurs
+
+Le jeu réserve une construction gelée à un seul joueur, et ne lit cette réservation que sur le PC de celui qui construit. Chaque machine y inscrit donc
+son propre joueur. Si deux joueurs déplacent la même construction, l'hôte tranche.
+
+Une attache fige la position des pièces. Avant chaque action, leur position exacte est donc envoyée et appliquée partout.
+
 ### Qui commande quoi
 
 Le jeu ne connaît qu'un joueur et lui attribue toutes les commandes d'une construction qui apparaît. Le mod les attribue lui-même, sur chaque machine :
@@ -73,6 +93,7 @@ l'invité redemande alors la construction entière.
 | `Patches.cs` | Toutes les interceptions du jeu |
 | `Session.cs` | Partie en cours : arrivée, départ, positions, réparation |
 | `Players.cs` | Sièges, commandes, objets attrapés |
+| `Prediction.cs` | Véhicule de l'invité simulé sur son PC, corrigé par l'hôte |
 | `PlayerReset.cs` | Bouton « Reset le joueur » |
 | `RpcBridge.cs` | Tri, envoi et rejeu des actions |
 | `World.cs` | Suivi des constructions, interpolation |
@@ -91,7 +112,9 @@ envoyées sans garantie, à 14 octets par corps, et seulement quand elles change
 | Mesure, à deux joueurs | Valeur |
 | --- | --- |
 | Écart entre les deux écrans, à l'arrêt | 1 à 5 mm |
-| Débit de l'hôte | 5 à 20 Ko/s |
+| Débit de l'hôte, hors prédiction | 5 à 20 Ko/s |
+| Réaction d'un kart, chez l'hôte | 155 à 170 ms (inertie du kart) |
+| Réaction du même kart chez un invité, ping de 66 ms | 165 à 170 ms avec prédiction, 303 ms sans |
 | Scène de 33 constructions, à l'arrivée | 127 Ko |
 
 ### Sécurité

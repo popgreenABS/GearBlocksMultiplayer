@@ -2,6 +2,23 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions suivent le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.3.0] - 2026-12-27
+
+Tous les joueurs doivent installer cette version : elle ne se connecte pas aux précédentes.
+
+### Ajouté
+
+- Le véhicule conduit par un invité est aussi simulé sur son PC. Avec un ping de 66 ms, il réagit en 170 ms environ au lieu de 300, comme chez
+  l'hôte. Le réglage `PredictOwnVehicle` permet de désactiver cette prédiction.
+- Un invité peut déplacer une pièce sans attendre la réponse de l'hôte.
+
+### Corrigé
+
+- **Personne ne pouvait plus attacher de pièces ni relier des éléments.** Le jeu réserve chaque construction gelée à un joueur, et le mod effaçait
+  cette réservation.
+- Une pièce attachée juste après avoir été déplacée est placée exactement au même endroit chez tout le monde. La vérification des scènes contrôle
+  aussi la forme des constructions.
+
 ## [0.2.0] - 2026-12-27
 
 Tous les joueurs doivent installer cette version : elle ne se connecte pas à la 0.1.0.
@@ -41,5 +58,6 @@ Première version publique, en bêta, pour GearBlocks 0.8.9826.
 - Vérification régulière des scènes et réparation automatique.
 - Menu (F8) et discussion.
 
+[0.3.0]: https://github.com/popgreenABS/GearBlocksMultiplayer/releases/tag/v0.3.0
 [0.2.0]: https://github.com/popgreenABS/GearBlocksMultiplayer/releases/tag/v0.2.0
 [0.1.0]: https://github.com/popgreenABS/GearBlocksMultiplayer/releases/tag/v0.1.0

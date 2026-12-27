@@ -32,7 +32,7 @@ Utilise le [formulaire](https://github.com/popgreenABS/GearBlocksMultiplayer/iss
 | `tools\test.ps1 a` | Joue un scénario avec deux instances du jeu et compare ce que voient l'hôte et l'invité |
 | `tools\package.ps1` | Crée l'archive destinée aux joueurs dans `dist` |
 
-Les scénarios sont décrits en tête de [tools/test.ps1](tools/test.ps1). Avant une *pull request*, lance au moins `a`, `c` et `f`.
+Les scénarios sont décrits en tête de [tools/test.ps1](tools/test.ps1). Avant une *pull request*, lance au moins `a`, `c`, `f` et `h`. La variable `GBMP_LAG` ajoute un délai de connexion, en millisecondes et dans chaque sens.
 
 ## Règles
 
