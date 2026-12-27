@@ -210,6 +210,10 @@ namespace GearBlocksMultiplayer
 
         private static string PlayerName()
         {
+#if AUTOTEST
+            string test = Environment.GetEnvironmentVariable("GBMP_NAME");
+            if (!string.IsNullOrEmpty(test)) return test;
+#endif
             if (Steam.Init() && Steam.MyName != "") return Steam.MyName;
             return Game.Connect?.playerNameVar?.Value ?? "Joueur";
         }

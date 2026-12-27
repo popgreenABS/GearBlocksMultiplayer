@@ -47,7 +47,7 @@ namespace GearBlocksMultiplayer
         private static bool _rejoin;
         private static int _photo;
 
-        private static List<Step> Script() => Scenario == "b" ? ScriptB() : Scenario == "c" ? ScriptC() : Scenario == "d" ? ScriptD() : Host
+        private static List<Step> Script() => Scenario == "b" ? ScriptB() : Scenario == "c" ? ScriptC() : Scenario == "d" ? ScriptD() : Scenario == "e" ? ScriptE() : Host
             ? new List<Step>
             {
                 new Step { At = 2, Name = "spawn go-kart", Run = () => Spawn("Go-kart", 6, 6) },
@@ -187,6 +187,35 @@ namespace GearBlocksMultiplayer
             l.Add(new Step { At = 15, Name = "end", Run = ReportPaint });
             return l.OrderBy(s => s.At).ToList();
         }
+
+        private static ConstructionTrack Vehicle() =>
+            Session.Current.World.Tracks.Values.Where(t => !t.IsCharacter).OrderByDescending(t => t.PartCount).First();
+
+        private static void LookAtVehicle()
+        {
+            var c = Vehicle().Composites[0].Current.P;
+            LookAt(c);
+        }
+
+        /// <summary>Pictures for the README.</summary>
+        private static List<Step> ScriptE() => Host
+            ? new List<Step>
+            {
+                new Step { At = 1, Name = "spawn", Run = () => { var p = Game.LocalPlayer.transform.position;
+                    Game.Populate.SmashHammer_GearBlocks_Construction_IPopulateConstructions_SpawnConstruction(Environment.GetEnvironmentVariable("GBMP_VEHICLE") ?? "4WD Buggy", 1,
+                        new SmashHammer.Scripting.Vector3Proxy(new Vector3(p.x + 0.5f, p.y + 0.5f, p.z + 3.2f)), true); } },
+                new Step { At = 3, Name = "unfreeze", Run = () => Ops.OnToggleConstructionsFrozen(Ids(Vehicle().Id)) },
+                new Step { At = 8.2, Name = "look", Run = LookAtVehicle },
+                new Step { At = 8.8, Name = "photo", Run = () => Shot("vehicle") },
+                new Step { At = 9.5, Name = "menu", Run = () => { Session.Current.Chat("Jolie voiture !"); Overlay.SetOpen(true); } },
+                new Step { At = 10.5, Name = "photo", Run = () => Shot("menu") },
+                new Step { At = 12, Name = "end", Run = ReportPaint },
+            }
+            : new List<Step>
+            {
+                new Step { At = 4, Name = "sit", Run = () => Game.LocalPlayer.GetComponentInChildren<PlayerLocker>(true).LockToPart(SeatOf(Vehicle())) },
+                new Step { At = 12, Name = "end", Run = ReportPaint },
+            };
 
         private static List<Step> ScriptC() => Host
             ? new List<Step>

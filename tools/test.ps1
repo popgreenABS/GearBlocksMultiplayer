@@ -11,6 +11,7 @@
     b  the game's own menus, undo, reserved constructions
     c  a guest leaves and comes back, then the host changes level (try it with -Level 'save:<name of a saved scene>')
     d  sitting in a vehicle and driving, Steam messages, menus
+    e  takes the pictures of the README, in test-output (choose the place with -Level, the vehicle with GBMP_VEHICLE)
 
 .EXAMPLE
     tools\test.ps1 a
@@ -18,7 +19,7 @@
     tools\test.ps1 -CompareOnly test-output
 #>
 param(
-    [ValidateSet('a', 'b', 'c', 'd')] [string]$Scenario = 'a',
+    [ValidateSet('a', 'b', 'c', 'd', 'e')] [string]$Scenario = 'a',
     [string]$Level = 'Flat Plane',
     [int]$Seconds = 55,
     [string]$CompareOnly
@@ -106,7 +107,7 @@ try {
     Remove-Item "$game\BepInEx\LogOutput*.log" -ErrorAction SilentlyContinue
     $env:SteamAppId = '1305080'; $env:GBMP_SCRIPT = $Scenario; $env:GBMP_LEVEL = $Level; $env:GBMP_SHOTS = $out
     foreach ($role in 'host', 'guest') {
-        $env:GBMP_TEST = $role
+        $env:GBMP_TEST = $role; $env:GBMP_NAME = if ($role -eq 'host') { 'Sam' } else { 'Alex' }
         $processes += Start-Process "$game\GearBlocks.exe" -WorkingDirectory $game -PassThru -ArgumentList `
             '-screen-width', '1280', '-screen-height', '720', '-screen-fullscreen', '0', '-logFile', "`"$out\unity_$role.log`""
     }
