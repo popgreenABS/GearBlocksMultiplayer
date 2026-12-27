@@ -85,6 +85,7 @@ namespace GearBlocksMultiplayer
                     break;
                 default: return true;
             }
+            if (kind == RpcKind.Global) _session.SendExactPoses();
             Send(handle, data);
             return true;
         }

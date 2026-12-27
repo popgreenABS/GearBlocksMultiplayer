@@ -49,7 +49,7 @@ namespace GearBlocksMultiplayer
         private static bool _rejoin;
         private static int _photo;
 
-        private static List<Step> Script() => Scenario == "b" ? ScriptB() : Scenario == "c" ? ScriptC() : Scenario == "d" ? ScriptD() : Scenario == "e" ? ScriptE() : Scenario == "f" ? ScriptF() : Scenario == "g" ? ScriptG() : Host
+        private static List<Step> Script() => Scenario == "b" ? ScriptB() : Scenario == "c" ? ScriptC() : Scenario == "d" ? ScriptD() : Scenario == "e" ? ScriptE() : Scenario == "f" ? ScriptF() : Scenario == "g" ? ScriptG() : Scenario == "h" ? ScriptH() : Host
             ? new List<Step>
             {
                 new Step { At = 2, Name = "spawn go-kart", Run = () => Spawn("Go-kart", 6, 6) },
@@ -186,6 +186,92 @@ namespace GearBlocksMultiplayer
                 };
             foreach (var s in new[] { 6, 8, 9, 10, 11, 12, 13 }) l.Add(new Step { At = s + 0.5, Name = "seat distance", Run = () => Say("guest to seat: " + SeatDistance().ToString("0.000", CultureInfo.InvariantCulture)) });
             l.Add(new Step { At = 15, Name = "end", Run = ReportPaint });
+            return l.OrderBy(s => s.At).ToList();
+        }
+
+        // ---- h: building with the builder tool: take a part off, move it away, bring it back, attach it again
+
+        private static readonly Dictionary<string, (ushort part, Vector3 home)> _moving = new Dictionary<string, (ushort, Vector3)>();
+
+        private static ConstructionTrack Palette(bool ofGuest) =>
+            Session.Current.World.Tracks.Values.Where(t => !t.IsCharacter && (t.Id >= 7000) == ofGuest).OrderByDescending(t => t.PartCount).First();
+
+        private static string Counts()
+        {
+            int parts = 0, attachments = 0, constructions = 0;
+            foreach (var t in Session.Current.World.Tracks.Values)
+            {
+                if (t.IsCharacter) continue;
+                constructions++;
+                foreach (var p in t.Construction.Parts) { parts++; attachments += p.Attachments.Associated.Count; }
+            }
+            return $"constructions={constructions} parts={parts} attachments={attachments}";
+        }
+
+        private static readonly Dictionary<bool, ushort[]> _loose = new Dictionary<bool, ushort[]>();
+
+        private static PartDescriptor PartOf(ushort id) => SmashHammer.Core.IDMonoBehaviour<PartDescriptor>.GetInstance(id);
+
+        // parts keep their number on every machine: both list the same ones
+        private static void List(bool ofGuest)
+        {
+            var ids = new List<ushort>();
+            foreach (var p in Palette(ofGuest).Construction.Parts) ids.Add(p.ID);
+            _loose[ofGuest] = ids.OrderBy(x => x).ToArray();
+        }
+
+        private static int _taken;
+
+        private static void Take(string what, bool ofGuest)
+        {
+            var part = PartOf(_loose[ofGuest][_taken++ * 2 + (Host ? 0 : 1)]);
+            var c = part.ParentConstruction;
+            Say($"BUILD {what}: part {part.ID} buildable={c.IsBuildableBy(Me)} selectable={c.IsSelectableBy(Me)} {Counts()}");
+            if (!c.IsBuildableBy(Me)) return; // what the builder tool checks before anything else
+            Selection.SelectPart(part, SelectMode.ClearAdd, false);
+            Selection.RequestBeginMove(part, part.Points.GetPointGrid(0), new Vector3(0, 0, 0), PartSelection.MoveMode.Selection, InvokedBy.Player);
+            if (Selection.PivotPart == null) { Log.Error("[TEST] the part did not start moving"); return; }
+            var home = Selection.PivotPosition;
+            _moving[what] = (part.ID, home);
+            Selection.SetPivotPosition(new Vector3(home.x, home.y + 1.5f, home.z), true);
+        }
+
+        private static void Back(string what)
+        {
+            if (!_moving.TryGetValue(what, out var m)) return;
+            var p = PartOf(m.part).transform.position;
+            Say($"BUILD {what} away: height {p.y.ToString("0.00", CultureInfo.InvariantCulture)} {Counts()}");
+            Selection.SetPivotPosition(m.home, true);
+        }
+
+        private static void Attach(string what)
+        {
+            if (!_moving.TryGetValue(what, out _)) return;
+            Selection.EndMove(true);
+            Say($"BUILD {what} attached again: {Counts()}");
+        }
+
+        private static List<Step> ScriptH()
+        {
+            var l = new List<Step> { new Step { At = Host ? 1 : 1.5, Name = "spawn", Run = () => Spawn("Wooden Palette", 0, Host ? 6 : -6) } ,
+                new Step { At = 3.5, Name = "list", Run = () => { List(false); List(true); } } };
+            if (Host)
+            {
+                l.Add(new Step { At = 4.2, Name = "take apart", Run = () => { foreach (var g in new[] { false, true }) Att.DeleteAllConstructionAttachments(Me, InvokedBy.Player, Palette(g).Id); } });
+            }
+            double at = 6;
+            foreach (var (what, who, ofGuest) in new[] { ("host on own", "host", false), ("guest on own", "guest", true), ("guest on host's", "guest", false), ("host on guest's", "host", true) })
+            {
+                if (who == Role)
+                {
+                    l.Add(new Step { At = at, Name = "take off", Run = () => Take(what, ofGuest) });
+                    l.Add(new Step { At = at + 1.5, Name = "bring back", Run = () => Back(what) });
+                    l.Add(new Step { At = at + 3, Name = "attach", Run = () => { Attach(what); Selection.DeselectAll(); } });
+                }
+                at += 4.5;
+            }
+            l.Add(new Step { At = at + 4, Name = "result", Run = () => Say("BUILD end: " + Counts()) });
+            l.Add(new Step { At = at + 4.5, Name = "end", Run = ReportPaint });
             return l.OrderBy(s => s.At).ToList();
         }
 
@@ -442,7 +528,7 @@ namespace GearBlocksMultiplayer
                 var pose = c == null ? default : c.Current.Transform(c.KeyLocal);
                 sb.Append(t.Id).Append(',').Append(t.CharacterPlayer).Append(',').Append(t.Owner).Append(',').Append(t.PartCount).Append(',').Append(t.Hash.ToString("x"))
                   .Append(',').Append(t.Construction.IsFrozen ? 1 : 0).Append(',').Append(t.Construction.BuilderPlayerID)
-                  .Append(',').Append(pose.P.x.ToString("0.000", ci)).Append(',').Append(pose.P.y.ToString("0.000", ci)).Append(',').Append(pose.P.z.ToString("0.000", ci)).Append(',').Append(t.Construction.mass.ToString("0.00", ci)).Append('|');
+                  .Append(',').Append(pose.P.x.ToString("0.000", ci)).Append(',').Append(pose.P.y.ToString("0.000", ci)).Append(',').Append(pose.P.z.ToString("0.000", ci)).Append(',').Append(t.Construction.mass.ToString("0.00", ci)).Append(',').Append(s.World.ShapeOf(t).ToString("0.000", ci)).Append('|');
             }
             Log.Info($"[DUMP] {tick} rpc={s.Rpc.Sent}/{s.Rpc.Applied}/{s.Rpc.Missing} fix={s.Repairs},out={s.BytesOut / 1024}k,st={s.StatesIn}/{s.SamplesIn}/{s.SamplesRefused},mv={s.World.Moved}/{s.World.FixedTicks},ts={Time.timeScale.ToString("0.0", ci)} {sb}");
         }

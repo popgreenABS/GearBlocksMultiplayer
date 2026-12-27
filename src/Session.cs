@@ -53,6 +53,7 @@ namespace GearBlocksMultiplayer
         private readonly HashSet<IntPtr> _held = new HashSet<IntPtr>();
         private readonly Dictionary<ushort, (byte player, double until)> _holds = new Dictionary<ushort, (byte, double)>();
         private readonly Dictionary<ushort, double> _claimed = new Dictionary<ushort, double>();
+        private readonly Dictionary<ushort, double> _refused = new Dictionary<ushort, double>();
         private readonly Queue<(byte sender, Reader reader)> _waiting = new Queue<(byte, Reader)>();
         private readonly Dictionary<ushort, uint> _suspects = new Dictionary<ushort, uint>();
         private readonly Dictionary<string, byte[]> _sentVariables = new Dictionary<string, byte[]>();
@@ -270,7 +271,7 @@ namespace GearBlocksMultiplayer
                 if (data[0] != (byte)Msg.Fragment)
                 {
                     if (!p.Authenticated) return;
-                    if ((Msg)data[0] == Msg.State) OnState(p, data);
+                    if ((Msg)data[0] == Msg.State) OnState(p, data, false);
                     else if ((Msg)data[0] == Msg.Aim && IsHost && SceneReady && data.Length > 1 && data[1] == Epoch)
                     {
                         var aim = new Reader(data);
@@ -309,6 +310,7 @@ namespace GearBlocksMultiplayer
                 case Msg.Pong: p.Ping = (Now - r.ReadDouble()) * 1000; break;
                 case Msg.Chat: OnChat(p, r); break;
                 case Msg.Rpc: OnRpc(p, r); break;
+                case Msg.Poses when IsHost: OnState(p, Raw(r), true); break;
                 case Msg.Seat when IsHost:
                     if (SceneReady && p.Synced && r.PeekEpoch() == Epoch) Players.OnSeat(p, r);
                     break;
@@ -392,6 +394,8 @@ namespace GearBlocksMultiplayer
             }
         }
 
+        private static byte[] Raw(Reader r) => ((MemoryStream)r.BaseStream).ToArray();
+
         private void HandleInScene(Msg msg, Reader r)
         {
             switch (msg)
@@ -401,10 +405,13 @@ namespace GearBlocksMultiplayer
                     {
                         ushort id = r.ReadUInt16(); byte editor = r.ReadByte();
                         var t = World.Find(id);
-                        if (t != null) World.SetEditor(t, editor);
+                        if (t == null) continue;
+                        if (editor != MyId) _refused[id] = Now + HoldSeconds;
+                        World.SetEditor(t, editor);
                     }
                     break;
                 case Msg.Digest: OnDigest(r); break;
+                case Msg.Poses: OnState(Host, Raw(r), true); break;
                 case Msg.Seat: Players.OnSeat(null, r); break;
                 case Msg.Unseat:
                     Players.LeaveSeat();
@@ -478,7 +485,7 @@ namespace GearBlocksMultiplayer
             for (int n = r.ReadUInt16(); n > 0; n--) { ushort id = r.ReadUInt16(); _snapshotOwners[id] = (r.ReadByte(), r.ReadByte()); }
             var scene = r.Blob();
             SceneReady = false;
-            _suspects.Clear(); _claimed.Clear();
+            _suspects.Clear(); _claimed.Clear(); _refused.Clear();
             World.Clear(); Players.Clear();
             foreach (var p in Peers) p.ClockOffset = double.MinValue;
             Notify("Chargement de la scène...");
@@ -560,7 +567,7 @@ namespace GearBlocksMultiplayer
             else if (!SceneReady) { r.BaseStream.Position = 0; _waiting.Enqueue((sender, r)); return; }
             Rpc.Apply(sender, r);
             if (!IsHost) return;
-            var raw = ((MemoryStream)r.BaseStream).ToArray();
+            var raw = Raw(r);
             raw[1] = p.Id;
             SendToSynced(raw, p);
         }
@@ -612,6 +619,12 @@ namespace GearBlocksMultiplayer
             w.Write(Epoch); w.Write(hold); w.Write((ushort)ids.Count);
             foreach (var id in ids) w.Write(id);
             SendTo(Host, w.Done());
+            // Start at once: the host only refuses when somebody else is building it, and says so.
+            foreach (var id in ids)
+            {
+                var t = World.Find(id);
+                if (hold && t != null && t.Frozen && !(_refused.TryGetValue(id, out double until) && Now < until)) World.SetEditor(t, MyId);
+            }
         }
 
         /// <summary>Host only: lets a player move a frozen construction, unless somebody else is building it.</summary>
@@ -621,7 +634,12 @@ namespace GearBlocksMultiplayer
             if (t == null) return;
             World.Refresh(t);
             if (t.IsCharacter || !t.Frozen) return;
-            if (_holds.TryGetValue(id, out var h) && h.player != player && Now < h.until) return;
+            if (_holds.TryGetValue(id, out var h) && h.player != player && Now < h.until)
+            {
+                var refused = Peers.FirstOrDefault(p => p.Id == player);
+                if (refused != null) SendOwners(new[] { t }, refused);
+                return;
+            }
             if (hold) _holds[id] = (player, Now + HoldSeconds);
             if (t.Editor == player) return;
             World.SetEditor(t, player);
@@ -660,16 +678,33 @@ namespace GearBlocksMultiplayer
             foreach (var t in World.Tracks.Values) t.ForceSend = true;
         }
 
-        private Writer BeginState()
+        private Writer BeginState(Msg type)
         {
-            var w = new Writer(Msg.State);
+            var w = new Writer(type);
             w.Write(MyId); w.Write(Epoch); w.Write((uint)(long)(Now * 1000));
             return w;
         }
 
-        private void SendPoses()
+        /// <summary>
+        /// An attachment keeps the parts as they are at that moment. The others must have them at the same place before replaying it,
+        /// and not where they were a moment ago.
+        /// </summary>
+        public void SendExactPoses()
         {
-            if (!Peers.Any(p => p.Ready)) return;
+            if (!SceneReady || !Peers.Any(p => p.Synced)) return;
+            SendPoses(true);
+        }
+
+        private bool HasMoved(ConstructionTrack t)
+        {
+            if (t.Moved) return true;
+            foreach (var c in t.Composites) if (!Pose3.Near(c.Sent, c.Current.Transform(c.KeyLocal), 0.0004f, 1e-7f)) return true;
+            return false;
+        }
+
+        private void SendPoses(bool exact)
+        {
+            if (!exact && !Peers.Any(p => p.Ready)) return;
             double now = Now;
             Writer w = null;
             ushort seat = World.NoPart;
@@ -685,9 +720,11 @@ namespace GearBlocksMultiplayer
             {
                 World.Refresh(t);
                 if (t.Owner != MyId) continue;
+                if (exact && (t.IsCharacter || !t.Frozen || !HasMoved(t))) continue;
                 ushort reference = t.IsCharacter ? seat : World.NoPart;
-                bool force = t.ForceSend;
+                bool force = t.ForceSend || exact;
                 t.ForceSend = false;
+                if (exact) t.Moved = false;
                 int countAt = -1; ushort count = 0; Vector3 origin = default;
 
                 foreach (var c in t.Composites)
@@ -697,15 +734,16 @@ namespace GearBlocksMultiplayer
                     if (!Quantize.IsFinite(pose.P)) continue;
                     bool refresh = now - c.SentAt > RefreshPeriod;
                     if (!force && !refresh && c.SentRef == reference && Pose3.Near(c.Sent, pose, 0.0004f, 1e-7f)) continue;
+                    if (!exact && !refresh) t.Moved = true;
                     c.Sent = pose; c.SentRef = reference; c.SentAt = now;
 
                     var d = Pose3.Sub(pose.P, origin);
                     bool fits = countAt >= 0 && Math.Abs(d.x) < Quantize.PositionRange && Math.Abs(d.y) < Quantize.PositionRange && Math.Abs(d.z) < Quantize.PositionRange;
-                    if (w != null && w.Length > UnreliableSize) { if (countAt >= 0) w.PatchUInt16(countAt, count); SendUnreliable(w.Done(), null); w = null; fits = false; countAt = -1; }
+                    if (!exact && w != null && w.Length > UnreliableSize) { if (countAt >= 0) w.PatchUInt16(countAt, count); SendUnreliable(w.Done(), null); w = null; fits = false; countAt = -1; }
                     if (!fits)
                     {
                         if (countAt >= 0) w.PatchUInt16(countAt, count);
-                        w ??= BeginState();
+                        w ??= BeginState(exact ? Msg.Poses : Msg.State);
                         w.Write(t.Id); w.Write(reference);
                         countAt = w.Length; count = 0;
                         w.Write((ushort)0);
@@ -721,10 +759,11 @@ namespace GearBlocksMultiplayer
                 }
                 if (countAt >= 0) w.PatchUInt16(countAt, count);
             }
-            if (w != null) SendUnreliable(w.Done(), null);
+            if (w == null) return;
+            if (exact) SendToSynced(w.Done(), null); else SendUnreliable(w.Done(), null);
         }
 
-        private void OnState(Peer p, byte[] data)
+        private void OnState(Peer p, byte[] data, bool exact)
         {
             if (!SceneReady) return;
             var r = new Reader(data);
@@ -735,7 +774,7 @@ namespace GearBlocksMultiplayer
             {
                 sender = p.Id;
                 data[1] = p.Id;
-                SendUnreliable(data, p);
+                if (exact) SendToSynced(data, p); else SendUnreliable(data, p);
             }
             var from = IsHost ? p : Peers.FirstOrDefault(o => o.Id == sender);
             if (from == null) return;
@@ -766,7 +805,9 @@ namespace GearBlocksMultiplayer
                     }
                     else SamplesRefused++;
                 }
+                if (accept && exact) World.Snap(t);
             }
+            if (exact) Physics.SyncTransforms();
         }
 
         private double RenderTime(byte owner)
@@ -784,7 +825,7 @@ namespace GearBlocksMultiplayer
             var list = new List<ConstructionTrack>();
             foreach (var t in World.Tracks.Values) { World.Refresh(t); if (!t.IsCharacter) list.Add(t); }
             w.Write((ushort)list.Count);
-            foreach (var t in list) { w.Write(t.Id); w.Write(Fingerprint(t)); }
+            foreach (var t in list) { w.Write(t.Id); w.Write(Fingerprint(t)); w.Write(World.ShapeOf(t)); }
             foreach (var p in Peers) if (p.Ready) SendTo(p, w.Done());
         }
 
@@ -793,15 +834,16 @@ namespace GearBlocksMultiplayer
         /// <summary>A difference seen twice in a row, unchanged on both sides, is not just an action still on its way.</summary>
         private void OnDigest(Reader r)
         {
-            var host = new Dictionary<ushort, uint>();
-            for (int n = r.ReadUInt16(); n > 0; n--) { ushort id = r.ReadUInt16(); host[id] = r.ReadUInt32(); }
+            var host = new Dictionary<ushort, (uint print, float shape)>();
+            for (int n = r.ReadUInt16(); n > 0; n--) { ushort id = r.ReadUInt16(); host[id] = (r.ReadUInt32(), r.ReadSingle()); }
             var found = new Dictionary<ushort, uint>();
             foreach (var kv in host)
             {
                 var t = World.Find(kv.Key);
                 if (t != null) World.Refresh(t);
                 uint mine = t == null ? 0 : Fingerprint(t);
-                if (mine != kv.Value) found[kv.Key] = mine * 31 + kv.Value;
+                if (mine != kv.Value.print) found[kv.Key] = mine * 31 + kv.Value.print;
+                else if (Math.Abs(World.ShapeOf(t) - kv.Value.shape) > 0.02f + 0.0005f * t.PartCount) found[kv.Key] = mine * 31 + 7;
             }
             foreach (var t in World.Tracks.Values)
             {
@@ -948,7 +990,7 @@ namespace GearBlocksMultiplayer
                 World.Watch(Plugin.SharedBuilding.Value);
             }
             Players.Flush();
-            if (Now >= _nextState) { _nextState = Math.Max(_nextState + 1.0 / Plugin.SendRate.Value, Now); SendPoses(); }
+            if (Now >= _nextState) { _nextState = Math.Max(_nextState + 1.0 / Plugin.SendRate.Value, Now); SendPoses(false); }
             if (IsHost && Now >= _nextDigest) { _nextDigest = Now + DigestPeriod; SendDigest(); SendVariables(); }
         }
 
