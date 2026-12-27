@@ -30,13 +30,29 @@ Le jeu numérote pièces et constructions à partir d'un compteur. Chaque action
 reprenant, les autres machines attribuent les mêmes numéros. Chaque joueur part d'une plage différente, pour que deux actions simultanées ne se
 gênent pas.
 
-### Un seul simulateur par construction
+### L'hôte simule tout
 
-Rejouer la physique sur deux machines donne vite deux résultats différents. Chaque construction a donc un **propriétaire**, qui la simule et envoie
-ses positions. Chez les autres, elle est cinématique et interpolée.
+Rejouer la physique sur deux machines donne vite deux résultats différents. Elle ne tourne donc que chez l'hôte, qui envoie les positions. Chez les
+invités, ce qui bouge est cinématique et interpolé.
 
-La propriété passe à celui qui s'assoit dedans, la saisit, la modifie ou l'actionne. L'hôte tranche : il refuse si quelqu'un d'autre est en train
-de s'en servir.
+Deux exceptions, où la physique n'intervient pas :
+
+- une construction **gelée** est déplacée par celui qui la modifie, pour que construire reste immédiat. L'hôte tranche si deux joueurs la veulent ;
+- chaque joueur déplace son propre personnage.
+
+Les invités envoient à l'hôte ce qui agit sur la physique : touches et axes, volants et leviers tenus à la souris, objets attrapés ou poussés. Pour
+ces derniers, l'hôte exécute le code du jeu depuis un point de visée qui suit celui de l'invité.
+
+### Qui commande quoi
+
+Le jeu ne connaît qu'un joueur et lui attribue toutes les commandes d'une construction qui apparaît. Le mod les attribue lui-même, sur chaque machine :
+
+1. aux joueurs assis dans la construction ;
+2. sinon, au dernier à l'avoir créée ou utilisée, ce qui permet les véhicules radiocommandés.
+
+Chaque machine sait qui est assis où. Elle corrige au besoin l'état des sièges, pour qu'aucun ne reste pris ou ne retienne quelqu'un.
+
+Les personnages des autres joueurs ne sont pas solides : assis dans un véhicule, ils le bloqueraient.
 
 ### Désigner un corps rigide
 
@@ -55,7 +71,9 @@ l'invité redemande alors la construction entière.
 | --- | --- |
 | `Plugin.cs` | Point d'entrée BepInEx, réglages |
 | `Patches.cs` | Toutes les interceptions du jeu |
-| `Session.cs` | Partie en cours : arrivée, départ, propriété, positions, réparation |
+| `Session.cs` | Partie en cours : arrivée, départ, positions, réparation |
+| `Players.cs` | Sièges, commandes, objets attrapés |
+| `PlayerReset.cs` | Bouton « Reset le joueur » |
 | `RpcBridge.cs` | Tri, envoi et rejeu des actions |
 | `World.cs` | Suivi des constructions, interpolation |
 | `Game.cs` | Accès au jeu : scène, variables partagées, joueur local |
@@ -67,7 +85,7 @@ l'invité redemande alors la construction entière.
 
 ## Le réseau
 
-L'hôte est au centre et relaie tout. Les messages fiables et ordonnés portent les actions, la propriété et les vérifications ; les positions sont
+L'hôte est au centre et relaie tout. Les messages fiables et ordonnés portent les actions, les commandes et les vérifications ; les positions sont
 envoyées sans garantie, à 14 octets par corps, et seulement quand elles changent.
 
 | Mesure, à deux joueurs | Valeur |
@@ -80,4 +98,4 @@ envoyées sans garantie, à 14 octets par corps, et seulement quand elles change
 
 - Par Steam, l'hôte n'accepte que ses amis.
 - Par IP, toute personne qui atteint le port peut tenter de se connecter, d'où le mot de passe facultatif. Il n'est pas chiffré.
-- La taille des messages est limitée, et un invité ne peut rejouer que des actions de construction.
+- La taille des messages est limitée, et un invité ne peut déclencher que des actions de construction, des commandes et l'outil de saisie.
