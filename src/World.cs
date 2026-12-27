@@ -27,6 +27,10 @@ namespace GearBlocksMultiplayer
         private int _count;
         public Pose3 Applied; public bool HasApplied;
 
+        // Said by the host for the vehicles driven by guests
+        public Vector3 HostVelocity, HostAngular;
+        public bool HasVelocity;
+
         public Pose3 Current { get { Transform.GetPositionAndRotation(out var p, out var r); return new Pose3(p, r); } }
 
         public void Push(Sample s, double interval)
@@ -45,6 +49,12 @@ namespace GearBlocksMultiplayer
         {
             if (_count == _ring.Length) { Array.Copy(_ring, 1, _ring, 0, _count - 1); _count--; }
             _ring[_count++] = s;
+        }
+
+        public bool Latest(out Sample s)
+        {
+            s = _count > 0 ? _ring[_count - 1] : default;
+            return _count > 0;
         }
 
         public void ClearSamples() { _count = 0; HasApplied = false; }
@@ -93,6 +103,17 @@ namespace GearBlocksMultiplayer
         public bool Dirty = true;
         public bool ForceSend = true;
         public uint Hash;
+        public float Shape;
+        public bool ShapeDirty = true;
+        /// <summary>Host: driven by a guest, whose machine needs to know precisely what it does.</summary>
+        public bool Followed;
+        /// <summary>Guest: simulated here as well, because the local player drives it.</summary>
+        public Prediction Prediction;
+        public double PredictAfter;
+        /// <summary>When a player other than the host last moved one of its controls.</summary>
+        public double ControlledAt = double.MinValue;
+        /// <summary>Has moved since its exact pose was last sent.</summary>
+        public bool Moved = true;
         public int PartCount;
         public byte CharacterPlayer = World.NoPlayer;
         public bool IsCharacter => CharacterPlayer != World.NoPlayer;
@@ -171,6 +192,7 @@ namespace GearBlocksMultiplayer
         {
             if (!t.Dirty) return;
             t.Dirty = false;
+            t.ShapeDirty = true;
             t.CharacterPlayer = t.Construction.CharacterPlayerID;
             t.Frozen = t.Construction.IsFrozen;
 
@@ -270,6 +292,51 @@ namespace GearBlocksMultiplayer
             return x;
         }
 
+        public void SetPredicted(ConstructionTrack t, bool wanted)
+        {
+            if (t.Prediction != null && (!wanted || t.Prediction.Failed || !t.Prediction.Follows()))
+            {
+                if (t.Prediction.Failed) t.PredictAfter = t.Prediction.RetryAt;
+                if (t.Owner != Me) t.Prediction.End();
+                t.Prediction = null;
+            }
+            if (wanted && t.Prediction == null && Session.Now >= t.PredictAfter) t.Prediction = Prediction.Begin(t);
+        }
+
+        /// <summary>Puts it where its owner has just said it is, without waiting for the interpolation.</summary>
+        public void Snap(ConstructionTrack t)
+        {
+            foreach (var c in t.Composites)
+            {
+                if (!c.Latest(out var s) || s.Ref != NoPart) continue;
+                var target = Pose3.ParentOf(s.Pose, c.KeyLocal);
+                c.Transform.SetPositionAndRotation(target.P, target.R);
+                c.Applied = target; c.HasApplied = true;
+            }
+        }
+
+        /// <summary>
+        /// How far the parts of each rigid group are from each other, as one number: it does not depend on where the construction is
+        /// nor on how its joints are turned. Tells whether parts were attached at the same place on two machines.
+        /// </summary>
+        public float ShapeOf(ConstructionTrack t)
+        {
+            if (!t.ShapeDirty) return t.Shape;
+            t.ShapeDirty = false;
+            float sum = 0;
+            Raw.List(t.Construction.Parts.Pointer, _parts);
+            if (_parts.Count > 1)
+            {
+                int compOff = Raw.Offset(Raw.Class(_parts[0]), "parentComposite");
+                var keys = new Dictionary<IntPtr, Vector3>();
+                foreach (var c in t.Composites) keys[c.Ptr] = c.Current.Transform(c.KeyLocal).P;
+                foreach (var p in _parts)
+                    if (keys.TryGetValue(Raw.Ptr(p, compOff), out var key))
+                        sum += (float)Math.Sqrt(Pose3.SqrLength(Pose3.Sub(new PartDescriptor(p).transform.position, key)));
+            }
+            return t.Shape = sum;
+        }
+
         /// <summary>Ten times per second.</summary>
         public void Watch(bool shareBuilding)
         {
@@ -277,8 +344,10 @@ namespace GearBlocksMultiplayer
             {
                 if (t.IsCharacter) continue;
                 if (t.Construction.IsFrozen != t.Frozen) t.Dirty = true;
-                // The game reserves a frozen construction to the player who froze it; lift that so that friends can build together.
-                if (shareBuilding && t.Construction.BuilderPlayerID != NoPlayer) t.Construction.BuilderPlayerID = NoPlayer;
+                // The game only lets one player build a frozen construction, the one it is reserved to. The reservation is only read on the
+                // machine of the player who builds: when it names each player on their own machine, everybody can build.
+                byte builder = t.Frozen ? Me : NoPlayer;
+                if (shareBuilding && t.Construction.BuilderPlayerID != builder) t.Construction.BuilderPlayerID = builder;
                 Refresh(t);
             }
         }
@@ -330,6 +399,7 @@ namespace GearBlocksMultiplayer
                     {
                         if (pass == 0) Refresh(t); // may give it back to this machine
                         if (t.Owner == Me) continue;
+                        if (t.Prediction != null) { if (pass == 0) t.Prediction.Step(); continue; }
                         double time = renderTime(t.Owner);
                         foreach (var c in t.Composites)
                         {

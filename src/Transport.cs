@@ -33,7 +33,15 @@ namespace GearBlocksMultiplayer
         private const int MaxFrame = 256 * 1024;
         private const int MaxStateBacklog = 256 * 1024;
 
-        private readonly ConcurrentQueue<Action> _events = new ConcurrentQueue<Action>();
+        private readonly ConcurrentQueue<(double at, Action run)> _events = new ConcurrentQueue<(double, Action)>();
+#if AUTOTEST
+        /// <summary>Milliseconds added in each direction, to test as if players were far from each other.</summary>
+        private static readonly double Lag = double.TryParse(Environment.GetEnvironmentVariable("GBMP_LAG"), out double ms) ? ms / 1000 : 0;
+#else
+        private const double Lag = 0;
+#endif
+
+        private void Post(Action a) => _events.Enqueue((Session.Now + Lag, a));
         private readonly List<TcpLink> _links = new List<TcpLink>();
         private TcpListener _listener;
         private volatile bool _disposed;
@@ -67,7 +75,7 @@ namespace GearBlocksMultiplayer
                 catch (Exception e)
                 {
                     var m = (e is AggregateException a ? a.GetBaseException() : e).Message;
-                    t._events.Enqueue(() => t.Disconnected?.Invoke(null, m));
+                    t.Post(() => t.Disconnected?.Invoke(null, m));
                 }
             }, "GBMP connect");
             return t;
@@ -88,14 +96,14 @@ namespace GearBlocksMultiplayer
         {
             c.NoDelay = true;
             var link = new TcpLink(this, c);
-            _events.Enqueue(() => { _links.Add(link); Connected?.Invoke(link); });
+            Post(() => { _links.Add(link); Connected?.Invoke(link); });
             Start(link.ReadLoop, "GBMP read");
             Start(link.WriteLoop, "GBMP write");
         }
 
         public override void Poll()
         {
-            while (_events.TryDequeue(out var e)) e();
+            while (_events.TryPeek(out var e) && e.at <= Session.Now && _events.TryDequeue(out e)) e.run();
         }
 
         public override void Dispose()
@@ -144,7 +152,7 @@ namespace GearBlocksMultiplayer
                 if (Interlocked.Exchange(ref _closed, 1) != 0) return;
                 try { _out.CompleteAdding(); } catch (ObjectDisposedException) { }
                 try { _client.Close(); } catch (Exception) { }
-                _owner._events.Enqueue(() => { _owner._links.Remove(this); _owner.Disconnected?.Invoke(this, why); });
+                _owner.Post(() => { _owner._links.Remove(this); _owner.Disconnected?.Invoke(this, why); });
             }
 
             public void WriteLoop()
@@ -174,7 +182,7 @@ namespace GearBlocksMultiplayer
                         if (n <= 0 || n > MaxFrame) throw new InvalidDataException("trame invalide");
                         var data = new byte[n];
                         ReadExact(data, n);
-                        _owner._events.Enqueue(() => _owner.Received?.Invoke(this, data));
+                        _owner.Post(() => _owner.Received?.Invoke(this, data));
                     }
                 }
                 catch (Exception e) { Fail(e is EndOfStreamException ? "connexion fermée par l'autre joueur" : e.Message); }

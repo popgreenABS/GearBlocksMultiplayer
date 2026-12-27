@@ -35,11 +35,12 @@ namespace GearBlocksMultiplayer
         Use,              // client -> host : a wheel or a lever is being held
         Tool,             // client -> host : grab, release or shove
         Aim,              // client -> host : where the player points while grabbing, unreliable
+        Poses,            // any -> any (relayed by host) : exact poses, reliable, sent before an action which depends on them
     }
 
     internal static class Protocol
     {
-        public const int Version = 2;
+        public const int Version = 3;
         public const uint Magic = 0x504D4247; // "GBMP"
         public const int MaxPlayers = 8;
         public const int FragmentSize = 48 * 1024;

@@ -22,7 +22,7 @@
 ## Features
 
 - **Build together**: spawning, duplicating, attaching, painting, resizing, freezing and destroying is seen by everybody.
-- **Drive any vehicle**, yours or somebody else's: the controls answer to whoever sits in it.
+- **Drive any vehicle**, yours or somebody else's, with controls which react at once, even for a guest.
 - **Share the same physics**: the host simulates everything, so vehicles really crash, push and tow each other.
 - **See the other players**, on foot or at the wheel, with their name above them.
 - **Join through Steam**, with no port to open, or by IP address.
@@ -54,7 +54,9 @@ The scene belongs to the host, who saves it. When the host changes level, everyb
 
 ## Known limits
 
-- A guest drives with a slight delay, since their controls travel to the host and back. The best host is the player with the best connection and PC.
+- What a guest sees of their own vehicle is a prediction, gently corrected by the host. It may shift slightly after a crash. The best host is the
+  player with the best connection and PC.
+- A vehicle with more than 150 moving groups is not predicted: a guest drives it with the delay of their connection.
 - The character of another player is not solid: you walk through it.
 - Undo history is cleared when another player changes the scene. The game is designed that way.
 - Displays and logic modules of a machine may show other values for a guest than for the host.

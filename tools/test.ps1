@@ -14,6 +14,10 @@
     e  takes the pictures of the README, in test-output (choose the place with -Level, the vehicle with GBMP_VEHICLE)
     f  everybody drives their own vehicle, then the one of the other, then with somebody standing in the way
     g  grabbing what the host simulates, a seat already taken, resetting the player
+    h  building with the builder tool: take a part off, bring it back, attach it, spawn a single part
+    i  time between a control and what the driver sees, and how smooth it is (GBMP_VEHICLE, GBMP_OBSTACLES)
+
+    GBMP_LAG adds a delay to the connection, in milliseconds and in each direction.
 
 .EXAMPLE
     tools\test.ps1 a
@@ -21,7 +25,7 @@
     tools\test.ps1 -CompareOnly test-output
 #>
 param(
-    [ValidateSet('a', 'b', 'c', 'd', 'e', 'f', 'g')] [string]$Scenario = 'a',
+    [ValidateSet('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i')] [string]$Scenario = 'a',
     [string]$Level = 'Flat Plane',
     [int]$Seconds = 55,
     [string]$CompareOnly
@@ -60,6 +64,7 @@ function Compare-Logs([string]$folder) {
             $x = $a[$id]; $y = $b[$id]
             # number of parts, fingerprint, frozen
             if ("$($x[3..5])" -ne "$($y[3..5])") { $different += "$id" }
+            if ($x.Count -gt 11 -and [math]::Abs([double]::Parse($x[11], $culture) - [double]::Parse($y[11], $culture)) -gt 0.02 + 0.0005 * [int]$x[3]) { $different += "$id (shape $($x[11])/$($y[11]))" }
             $d = 0.0
             foreach ($i in 7..9) { $d += [math]::Pow([double]::Parse($x[$i], $culture) - [double]::Parse($y[$i], $culture), 2) }
             $far = [math]::Max($far, [math]::Sqrt($d))
