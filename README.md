@@ -14,7 +14,13 @@
 [GearBlocks](https://store.steampowered.com/app/1305080/GearBlocks/) se joue seul. Ce mod permet d'y construire et d'y conduire
 **avec ses amis** : chacun voit les autres personnages, leurs véhicules et leurs constructions, en direct.
 
-<!-- screenshots -->
+<p align="center">
+  <img src="docs/images/buggy.jpg" alt="Un ami au volant d'un buggy, vu par l'hôte" width="100%">
+</p>
+<p align="center">
+  <img src="docs/images/kart.jpg" alt="Le personnage d'un autre joueur dans un kart" width="49%">
+  <img src="docs/images/menu.jpg" alt="Le menu multijoueur et la discussion" width="49%">
+</p>
 
 > [!NOTE]
 > Version bêta. Elle a été testée à deux joueurs, sur un même PC et en ligne par Steam. Au-delà de deux, c'est prévu mais pas encore essayé.

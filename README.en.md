@@ -7,7 +7,13 @@
 [GearBlocks](https://store.steampowered.com/app/1305080/GearBlocks/) is a single-player game. This mod lets you build and drive
 **with your friends**: everybody sees the other characters, their vehicles and their constructions, live.
 
-<!-- screenshots -->
+<p align="center">
+  <img src="docs/images/buggy.jpg" alt="A friend driving a buggy, as seen by the host" width="100%">
+</p>
+<p align="center">
+  <img src="docs/images/kart.jpg" alt="Another player's character in a go-kart" width="49%">
+  <img src="docs/images/menu.jpg" alt="The multiplayer menu and chat" width="49%">
+</p>
 
 > [!NOTE]
 > Beta. It has been tested with two players, on one PC and online through Steam. More than two is planned for, but has not been tried yet.
