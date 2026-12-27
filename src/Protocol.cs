@@ -29,11 +29,17 @@ namespace GearBlocksMultiplayer
         Ping,
         Pong,
         Fragment,         // transport-level split of a big message
+        Seat,             // any -> any (relayed by host) : somebody sat down or stood up
+        Unseat,           // host -> client : this seat was already taken
+        Control,          // client -> host : keys, wheels and levers
+        Use,              // client -> host : a wheel or a lever is being held
+        Tool,             // client -> host : grab, release or shove
+        Aim,              // client -> host : where the player points while grabbing, unreliable
     }
 
     internal static class Protocol
     {
-        public const int Version = 1;
+        public const int Version = 2;
         public const uint Magic = 0x504D4247; // "GBMP"
         public const int MaxPlayers = 8;
         public const int FragmentSize = 48 * 1024;
@@ -102,6 +108,17 @@ namespace GearBlocksMultiplayer
             if (n < 0 || n > Remaining) throw new InvalidDataException("Bad blob length " + n);
             return ReadBytes(n);
         }
+        /// <summary>Epoch of a message starting with {player, epoch}, without consuming it.</summary>
+        public int PeekEpoch()
+        {
+            long at = BaseStream.Position;
+            if (Remaining < 2) return -1;
+            ReadByte();
+            int epoch = ReadByte();
+            BaseStream.Position = at;
+            return epoch;
+        }
+
         public string ShortString(int max)
         {
             var s = ReadString();

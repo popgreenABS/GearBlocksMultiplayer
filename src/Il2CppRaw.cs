@@ -27,6 +27,7 @@ namespace GearBlocksMultiplayer
 
         public static IntPtr Class(IntPtr obj) => IL2CPP.il2cpp_object_get_class(obj);
         public static IntPtr Ptr(IntPtr obj, int offset) => *(IntPtr*)((byte*)obj + offset);
+        public static uint UInt(IntPtr obj, int offset) => *(uint*)((byte*)obj + offset);
         public static ushort UShort(IntPtr obj, int offset) => *(ushort*)((byte*)obj + offset);
 
         public static string ClassName(IntPtr obj) =>
@@ -46,6 +47,19 @@ namespace GearBlocksMultiplayer
             for (int i = 0; i < n; i++)
             {
                 var p = *(IntPtr*)((byte*)items + ArrayData + i * 8);
+                if (p != IntPtr.Zero) result.Add(p);
+            }
+        }
+
+        /// <summary>Items of a reference type array.</summary>
+        public static void Array(IntPtr array, List<IntPtr> result)
+        {
+            result.Clear();
+            if (array == IntPtr.Zero) return;
+            int n = (int)*(long*)((byte*)array + ArrayLength);
+            for (int i = 0; i < n; i++)
+            {
+                var p = *(IntPtr*)((byte*)array + ArrayData + i * 8);
                 if (p != IntPtr.Zero) result.Add(p);
             }
         }
