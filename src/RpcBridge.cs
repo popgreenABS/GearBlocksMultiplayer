@@ -95,7 +95,7 @@ namespace GearBlocksMultiplayer
         {
             var kind = Classify(handle, out var construction);
             if (_applying) return kind == RpcKind.Local;
-            if (kind == RpcKind.Part && !_session.IsHost && NameOf(handle) == ControlMethod) _session.Players.OnLocalControl(handle, data);
+            if (kind == RpcKind.Part && !_session.IsHost && NameOf(handle) == ControlMethod) _session.Players.OnLocalControl(handle, data, construction);
             return true;
         }
 
@@ -108,7 +108,7 @@ namespace GearBlocksMultiplayer
             return _names[handle] = d.Method.Name;
         }
 
-        public bool IsControl(uint handle) => Classify(handle, out _) == RpcKind.Part && NameOf(handle) == ControlMethod;
+        public bool IsControl(uint handle, out Construction construction) => Classify(handle, out construction) == RpcKind.Part && NameOf(handle) == ControlMethod;
 
         /// <summary>Runs a method of the game on this machine only.</summary>
         public void RunHere(uint handle, byte[] data)

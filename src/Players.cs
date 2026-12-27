@@ -19,6 +19,7 @@ namespace GearBlocksMultiplayer
         private const double ControlPeriod = 1.0 / 60;
         private const double SeatTolerance = 1.5;
         private const double AimTimeout = 1.5;
+        private const double RemoteControlTime = 10;
 
         public enum ToolAction : byte { Grab, Release, Shove }
 
@@ -206,6 +207,8 @@ namespace GearBlocksMultiplayer
             return !someone && t.User == Me;
         }
 
+        private bool SeatedIn(ConstructionTrack t) => _seats.TryGetValue(Me, out ushort seat) && TrackOf(seat) == t;
+
         /// <summary>Does it answer to a player who is not the host?</summary>
         private bool DrivenByGuest(ConstructionTrack t)
         {
@@ -216,8 +219,11 @@ namespace GearBlocksMultiplayer
                 if (s.Key != 0) return true;
                 someone = true;
             }
-            return !someone && t.User != 0;
+            return !someone && t.User != 0 && UsedRecently(t);
         }
+
+        /// <summary>Radio-controlled: nobody sits in it, so only its controls tell whether somebody is driving it or it is parked.</summary>
+        private static bool UsedRecently(ConstructionTrack t) => Session.Now - t.ControlledAt < RemoteControlTime;
 
         /// <summary>Ten times per second: which vehicles are simulated by their driver too.</summary>
         private void Follow()
@@ -226,7 +232,7 @@ namespace GearBlocksMultiplayer
             {
                 bool drivable = !t.IsCharacter && !t.Frozen && t.Controls.Count > 0 && t.Controls.Any(c => c.IsActivated);
                 if (_session.IsHost) t.Followed = drivable && t.Composites.Count <= Prediction.MaxComposites && DrivenByGuest(t);
-                else World.SetPredicted(t, drivable && Plugin.Predict.Value && CanControl(t));
+                else World.SetPredicted(t, drivable && Plugin.Predict.Value && CanControl(t) && (SeatedIn(t) || UsedRecently(t)));
             }
         }
 
@@ -257,7 +263,12 @@ namespace GearBlocksMultiplayer
         }
 
         /// <summary>Guest: a control has moved here. The host needs it, since the physics runs there.</summary>
-        public void OnLocalControl(uint handle, Il2CppStructArray<byte> value) => _controls[handle] = value;
+        public void OnLocalControl(uint handle, Il2CppStructArray<byte> value, Construction construction)
+        {
+            _controls[handle] = value;
+            var t = World.Find(construction);
+            if (t != null) t.ControlledAt = Session.Now;
+        }
 
         public void OnControls(Peer from, Reader r)
         {
@@ -265,7 +276,9 @@ namespace GearBlocksMultiplayer
             {
                 uint handle = r.ReadUInt32();
                 var value = r.Blob();
-                if (value.Length > 64 || !_session.Rpc.IsControl(handle)) continue;
+                if (value.Length > 64 || !_session.Rpc.IsControl(handle, out var construction)) continue;
+                var t = World.Find(construction);
+                if (t != null) t.ControlledAt = Session.Now;
                 _session.Rpc.RunHere(handle, value);
                 ControlsIn++;
             }

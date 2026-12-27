@@ -822,7 +822,9 @@ namespace GearBlocksMultiplayer
                     else SamplesRefused++;
                 }
                 if (accept && exact) World.Snap(t);
-                if (accept && t.Prediction != null) t.Prediction.OnHostPose(time - from.ClockOffset - from.Ping / 1000);
+                if (!accept || t.Prediction == null) continue;
+                if (followed) t.Prediction.OnHostPose(time - from.ClockOffset - from.Ping / 1000);
+                else World.SetPredicted(t, false);
             }
             if (exact) Physics.SyncTransforms();
         }

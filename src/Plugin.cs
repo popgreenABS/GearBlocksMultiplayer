@@ -12,7 +12,7 @@ namespace GearBlocksMultiplayer
     {
         public const string Guid = "popgreenabs.gearblocks.multiplayer";
         public const string DisplayName = "GearBlocks Multiplayer";
-        public const string Version = "0.2.0";
+        public const string Version = "0.3.0";
 
         internal static ConfigEntry<KeyCode> MenuKey;
         internal static ConfigEntry<int> Port, SendRate, InterpolationDelay;

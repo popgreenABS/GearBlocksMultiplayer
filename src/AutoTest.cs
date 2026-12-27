@@ -231,14 +231,21 @@ namespace GearBlocksMultiplayer
             _lastPosition = p; _lastFrame = now;
         }
 
+        private static void Obstacles()
+        {
+            if (!Host || Environment.GetEnvironmentVariable("GBMP_OBSTACLES") == null) return;
+            foreach (var (x, z) in new[] { (4f, 0f), (-4f, 0f), (0f, 4f), (0f, -4f) }) Spawn("Wooden Palette", x, GuestZ + z);
+        }
+
         private static List<Step> ScriptI()
         {
             float mine = Host ? HostZ : GuestZ;
             string me = Host ? "host" : "guest";
             return new List<Step>
             {
-                new Step { At = 1, Name = "spawn", Run = () => Spawn("Go-kart", 0, mine) },
-                new Step { At = 3, Name = "unfreeze", Run = () => Ops.OnToggleConstructionsFrozen(Ids(VehicleAt(mine).Id)) },
+                new Step { At = 1, Name = "spawn", Run = () => Spawn(Environment.GetEnvironmentVariable("GBMP_VEHICLE") ?? "Go-kart", 0, mine) },
+                new Step { At = 2, Name = "obstacles", Run = Obstacles },
+                new Step { At = 3, Name = "unfreeze", Run = () => Ops.OnToggleConstructionsFrozen(Ids(Session.Current.World.Tracks.Values.Where(t => !t.IsCharacter && t.Frozen && t.User == Me).Select(t => t.Id).ToArray())) },
                 new Step { At = 5, Name = "sit", Run = () => UseSeat(VehicleAt(mine)) },
                 new Step { At = 7.5, Name = "press", Run = () => { _watching = true; Press(me + " starts", 1f); } },
                 new Step { At = 9.5, Name = "release", Run = () => { foreach (var c in Controls(VehicleAt(mine))) if (c.IsLocalPlayerControlling) c.SetControlValue(0f); } },
@@ -328,6 +335,8 @@ namespace GearBlocksMultiplayer
                 }
                 at += 4.5;
             }
+            // a single part from the part list, as opposed to a whole construction
+            l.Add(new Step { At = at + (Host ? 0.5 : 1.5), Name = "spawn one part", Run = () => { Say("BUILD before one part: " + Counts()); Game.Populate.OnSpawnPart(PartOf(_loose[!Host][0]).AssetGUID); } });
             l.Add(new Step { At = at + 4, Name = "result", Run = () => Say("BUILD end: " + Counts()) });
             l.Add(new Step { At = at + 4.5, Name = "end", Run = ReportPaint });
             return l.OrderBy(s => s.At).ToList();
@@ -383,7 +392,7 @@ namespace GearBlocksMultiplayer
         // ---- f: who can sit, drive and get out, through the same calls as the keys of the game
 
         private static ConstructionTrack VehicleAt(float z) =>
-            Session.Current.World.Tracks.Values.Where(t => !t.IsCharacter && t.PartCount == 49 && (t.Id >= 7000) == (z == GuestZ)).First();
+            Session.Current.World.Tracks.Values.Where(t => !t.IsCharacter && (t.Id >= 7000) == (z == GuestZ) && t.Controls.Count > 0).OrderByDescending(t => t.PartCount).First();
 
         private static void UseSeat(ConstructionTrack t)
         {

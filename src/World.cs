@@ -110,6 +110,8 @@ namespace GearBlocksMultiplayer
         /// <summary>Guest: simulated here as well, because the local player drives it.</summary>
         public Prediction Prediction;
         public double PredictAfter;
+        /// <summary>When a player other than the host last moved one of its controls.</summary>
+        public double ControlledAt = double.MinValue;
         /// <summary>Has moved since its exact pose was last sent.</summary>
         public bool Moved = true;
         public int PartCount;

@@ -14,6 +14,10 @@
     e  takes the pictures of the README, in test-output (choose the place with -Level, the vehicle with GBMP_VEHICLE)
     f  everybody drives their own vehicle, then the one of the other, then with somebody standing in the way
     g  grabbing what the host simulates, a seat already taken, resetting the player
+    h  building with the builder tool: take a part off, bring it back, attach it, spawn a single part
+    i  time between a control and what the driver sees, and how smooth it is (GBMP_VEHICLE, GBMP_OBSTACLES)
+
+    GBMP_LAG adds a delay to the connection, in milliseconds and in each direction.
 
 .EXAMPLE
     tools\test.ps1 a
