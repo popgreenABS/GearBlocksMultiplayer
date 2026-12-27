@@ -1,0 +1,19 @@
+GEARBLOCKS MULTIPLAYER 0.1.0
+============================
+
+INSTALLATION
+1. Installe BepInEx 6, build 794 ou plus, "Unity (IL2CPP) for Windows (x64)" :
+   https://builds.bepinex.dev/projects/bepinex_be
+   Extrais-le dans le dossier du jeu, à côté de GearBlocks.exe.
+2. Extrais ce zip au même endroit.
+3. Lance le jeu, puis appuie sur F8.
+
+Tous les joueurs doivent avoir la même version du jeu et du mod.
+
+INSTALL
+1. Install BepInEx 6, build 794 or later, "Unity (IL2CPP) for Windows (x64)" from the page above,
+   in the game folder, next to GearBlocks.exe.
+2. Extract this archive in the same place.
+3. Start the game and press F8.
+
+Aide / help: https://github.com/popgreenABS/GearBlocksMultiplayer
