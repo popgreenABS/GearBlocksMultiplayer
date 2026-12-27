@@ -83,7 +83,13 @@ namespace GearBlocksMultiplayer
         public ushort Id;
         public IntPtr Ptr;
         public Construction Construction;
+        /// <summary>Who simulates it and sends its poses. Derived from the rest, see World.UpdateOwner.</summary>
         public byte Owner;
+        /// <summary>Who moves it while it is frozen, that is while it is being built.</summary>
+        public byte Editor;
+        /// <summary>Who used it last: its controls answer to this player when nobody sits in it.</summary>
+        public byte User;
+        public bool Frozen;
         public bool Dirty = true;
         public bool ForceSend = true;
         public uint Hash;
@@ -92,6 +98,15 @@ namespace GearBlocksMultiplayer
         public bool IsCharacter => CharacterPlayer != World.NoPlayer;
         public List<CompositeTrack> Composites = new List<CompositeTrack>();
         public Dictionary<ushort, CompositeTrack> ByKey = new Dictionary<ushort, CompositeTrack>();
+        public readonly List<PartBehaviourActivatableBase> Controls = new List<PartBehaviourActivatableBase>();
+        public readonly List<SeatTrack> Seats = new List<SeatTrack>();
+    }
+
+    internal sealed class SeatTrack
+    {
+        public ushort Part;
+        public PlayerLockToBehaviour Behaviour;
+        public double WrongSince = double.MaxValue;
     }
 
     /// <summary>Mirror of the constructions of the scene, with who simulates each of them.</summary>
@@ -110,6 +125,8 @@ namespace GearBlocksMultiplayer
         private readonly Dictionary<IntPtr, (ushort key, IntPtr part)> _keys = new Dictionary<IntPtr, (ushort, IntPtr)>();
 
         public byte Me;
+        /// <summary>The machine running the physics: the host, or this one once the session is over.</summary>
+        public byte Simulator;
         public int Moved, FixedTicks;
 
         public void Clear() { Tracks.Clear(); _byPtr.Clear(); }
@@ -122,8 +139,8 @@ namespace GearBlocksMultiplayer
             if (_byPtr.TryGetValue(construction, out var t)) t.Dirty = true;
         }
 
-        /// <summary>Picks up new and destroyed constructions. New ones belong to <paramref name="ownerOfNew"/>, the player whose action created them.</summary>
-        public void Rescan(byte ownerOfNew)
+        /// <summary>Picks up new and destroyed constructions. New ones are attributed to <paramref name="creator"/>, the player whose action created them.</summary>
+        public void Rescan(byte creator)
         {
             Raw.Dictionary(IDMonoBehaviour<Construction>.Instances.Pointer, _instances);
             _seen.Clear();
@@ -135,7 +152,7 @@ namespace GearBlocksMultiplayer
                     if (t.Ptr == ptr) continue;
                     _byPtr.Remove(t.Ptr);
                 }
-                t = new ConstructionTrack { Id = id, Ptr = ptr, Construction = new Construction(ptr), Owner = ownerOfNew };
+                t = new ConstructionTrack { Id = id, Ptr = ptr, Construction = new Construction(ptr), Owner = Simulator, Editor = creator, User = creator };
                 Tracks[id] = t;
                 _byPtr[ptr] = t;
             }
@@ -155,7 +172,7 @@ namespace GearBlocksMultiplayer
             if (!t.Dirty) return;
             t.Dirty = false;
             t.CharacterPlayer = t.Construction.CharacterPlayerID;
-            if (t.IsCharacter) t.Owner = t.CharacterPlayer;
+            t.Frozen = t.Construction.IsFrozen;
 
             Raw.List(t.Construction.Parts.Pointer, _parts);
             t.PartCount = _parts.Count;
@@ -199,6 +216,52 @@ namespace GearBlocksMultiplayer
                 t.ByKey[c.Key] = c;
                 t.Composites.Add(c);
             }
+            FindBehaviours(t);
+            if (t.IsCharacter && t.CharacterPlayer != Me) SetColliders(t, false);
+            UpdateOwner(t);
+        }
+
+        private enum BehaviourKind : byte { Other, Control, Seat }
+        private readonly Dictionary<IntPtr, BehaviourKind> _behaviourKinds = new Dictionary<IntPtr, BehaviourKind>();
+        private readonly List<IntPtr> _behaviours = new List<IntPtr>();
+
+        private void FindBehaviours(ConstructionTrack t)
+        {
+            t.Controls.Clear();
+            t.Seats.Clear();
+            if (_parts.Count == 0) return;
+            var k = Raw.Class(_parts[0]);
+            int idOff = Raw.Offset(k, "id"), behavioursOff = Raw.Offset(k, "<Behaviours>k__BackingField");
+            foreach (var p in _parts)
+            {
+                Raw.Array(Raw.Ptr(p, behavioursOff), _behaviours);
+                foreach (var b in _behaviours)
+                {
+                    var klass = Raw.Class(b);
+                    if (!_behaviourKinds.TryGetValue(klass, out var kind))
+                    {
+                        switch (Raw.ClassName(b))
+                        {
+                            case "ControlAnalogBehaviour":
+                            case "ControlAnalogDualAxisBehaviour":
+                            case "ControlKeyBehaviour":
+                            case "ControlMultiKeyBehaviour": kind = BehaviourKind.Control; break;
+                            case "PlayerLockToBehaviour": kind = BehaviourKind.Seat; break;
+                            default: kind = BehaviourKind.Other; break;
+                        }
+                        _behaviourKinds[klass] = kind;
+                    }
+                    if (kind == BehaviourKind.Control) t.Controls.Add(new PartBehaviourActivatableBase(b));
+                    else if (kind == BehaviourKind.Seat) t.Seats.Add(new SeatTrack { Part = Raw.UShort(p, idOff), Behaviour = new PlayerLockToBehaviour(b) });
+                }
+            }
+        }
+
+        /// <summary>The characters of the other players are only shown: solid, they would jam the vehicle they sit in.</summary>
+        public static void SetColliders(ConstructionTrack t, bool enabled)
+        {
+            foreach (var c in t.Composites)
+                foreach (var collider in c.Composite.GetComponentsInChildren<Collider>(true)) collider.enabled = enabled;
         }
 
         private static uint Mix(uint x)
@@ -207,19 +270,42 @@ namespace GearBlocksMultiplayer
             return x;
         }
 
-        /// <summary>The game reserves a frozen construction to the player who froze it; lift that so that friends can build together.</summary>
-        public void ShareBuilding()
+        /// <summary>Ten times per second.</summary>
+        public void Watch(bool shareBuilding)
         {
             foreach (var t in Tracks.Values)
-                if (!t.IsCharacter && t.Construction.BuilderPlayerID != NoPlayer) t.Construction.BuilderPlayerID = NoPlayer;
+            {
+                if (t.IsCharacter) continue;
+                if (t.Construction.IsFrozen != t.Frozen) t.Dirty = true;
+                // The game reserves a frozen construction to the player who froze it; lift that so that friends can build together.
+                if (shareBuilding && t.Construction.BuilderPlayerID != NoPlayer) t.Construction.BuilderPlayerID = NoPlayer;
+                Refresh(t);
+            }
         }
 
-        public void SetOwner(ConstructionTrack t, byte owner)
+        public void SetEditor(ConstructionTrack t, byte editor)
         {
+            t.Editor = editor;
+            if (t.Dirty) Refresh(t); else UpdateOwner(t);
+        }
+
+        /// <summary>The session is over: everything is simulated here again.</summary>
+        public void TakeOver()
+        {
+            Simulator = Me;
+            foreach (var t in Tracks.Values) { t.Editor = t.User = Me; if (t.Dirty) Refresh(t); else UpdateOwner(t); }
+        }
+
+        /// <summary>
+        /// Physics runs on one machine only. What is frozen has no physics: whoever is building it moves it on their own machine,
+        /// so that building stays immediate. Every player moves their own character.
+        /// </summary>
+        private void UpdateOwner(ConstructionTrack t)
+        {
+            byte owner = t.IsCharacter ? t.CharacterPlayer : t.Frozen ? t.Editor : Simulator;
             if (t.Owner == owner) return;
             bool wasMine = t.Owner == Me;
             t.Owner = owner;
-            Refresh(t);
             if (owner == Me)
             {
                 foreach (var c in t.Composites)
@@ -240,10 +326,10 @@ namespace GearBlocksMultiplayer
             for (int pass = 0; pass < 2; pass++) // bodies attached to another one (a seated player) go last
                 foreach (var t in Tracks.Values)
                 {
-                    if (t.Owner == Me) continue;
                     try
                     {
-                        if (pass == 0) Refresh(t);
+                        if (pass == 0) Refresh(t); // may give it back to this machine
+                        if (t.Owner == Me) continue;
                         double time = renderTime(t.Owner);
                         foreach (var c in t.Composites)
                         {

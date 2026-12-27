@@ -4,6 +4,7 @@ using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using SmashHammer.GearBlocks.Construction;
 using SmashHammer.GearBlocks.Environment;
 using SmashHammer.GearBlocks.Game;
+using SmashHammer.GearBlocks.Toolbox;
 using SmashHammer.Network;
 
 namespace GearBlocksMultiplayer
@@ -25,11 +26,11 @@ namespace GearBlocksMultiplayer
         private static bool Specific(byte playerID) => S == null || playerID == Game.LocalPlayerId;
 
         [HarmonyPrefix, HarmonyPatch(typeof(NetworkRemoteMethods), nameof(NetworkRemoteMethods.CallFromPlayerToServer))]
-        private static bool RequestBegin(uint methodHandle)
+        private static bool RequestBegin(uint methodHandle, Il2CppStructArray<byte> data)
         {
             if (S == null) return true;
             bool run = true;
-            try { run = S.Rpc.OnRequest(methodHandle); }
+            try { run = S.Rpc.OnRequest(methodHandle, data); }
             catch (Exception e) { Log.Exception("Request", e); }
             S.Rpc.RequestDepth++;
             return run;
@@ -56,8 +57,37 @@ namespace GearBlocksMultiplayer
         [HarmonyPostfix, HarmonyPatch(typeof(Construction), nameof(Construction.WasModified))]
         private static void Modified(Construction __instance) => S?.World.MarkDirty(__instance.Pointer);
 
+        [HarmonyPostfix, HarmonyPatch(typeof(Construction), nameof(Construction.SetFrozen))]
+        private static void FrozenChanged(Construction __instance) => S?.World.MarkDirty(__instance.Pointer);
+
         [HarmonyPrefix, HarmonyPatch(typeof(NetworkConnect), nameof(NetworkConnect.Disconnect))]
         private static void Disconnect() => Session.Stop("Retour au menu");
+
+        // Guests: what acts on the physics happens on the host.
+
+        private static bool Guest => S != null && !S.IsHost && S.SceneReady;
+
+        private static bool Tool(Players.ToolAction action, Il2CppStructArray<byte> data)
+        {
+            if (!Guest) return true;
+            try { S.Players.OnLocalTool(action, data); } catch (Exception e) { Log.Exception("Tool", e); }
+            return false;
+        }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(GrabberTool), nameof(GrabberTool.ToServer_RequestBeginGrab))]
+        private static bool GrabBegin(Il2CppStructArray<byte> data) => Tool(Players.ToolAction.Grab, data);
+
+        [HarmonyPrefix, HarmonyPatch(typeof(GrabberTool), nameof(GrabberTool.ToServer_RequestEndGrab))]
+        private static bool GrabEnd(Il2CppStructArray<byte> data) => Tool(Players.ToolAction.Release, data);
+
+        [HarmonyPrefix, HarmonyPatch(typeof(GrabberTool), nameof(GrabberTool.ToServer_RequestShove))]
+        private static bool Shove(Il2CppStructArray<byte> data) => Tool(Players.ToolAction.Shove, data);
+
+        [HarmonyPrefix, HarmonyPatch(typeof(Targeter), nameof(Targeter.BeginUse))]
+        private static void UseBegin(PartDescriptor useablePart) { if (Guest) S.Players.OnLocalUse(useablePart, true); }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(Targeter), nameof(Targeter.EndUse))]
+        private static void UseEnd(PartDescriptor useablePart) { if (Guest) S.Players.OnLocalUse(useablePart, false); }
 
         // Reactions of the game to the physics of a construction are decided by the machine which simulates it, and by no other.
 

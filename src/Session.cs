@@ -27,7 +27,7 @@ namespace GearBlocksMultiplayer
     /// <summary>A multiplayer game, seen from this machine. The host relays everything between the guests.</summary>
     internal sealed class Session
     {
-        private const float HoldSeconds = 1.5f;
+        private const float HoldSeconds = 1.5f; // a selection keeps a frozen construction for its builder this long after the last claim
         private const int UnreliableSize = 1100;
         private const double DigestPeriod = 3, RefreshPeriod = 2;
         private const int IdBlock = 7000;
@@ -41,6 +41,7 @@ namespace GearBlocksMultiplayer
         public readonly bool IsHost;
         public readonly World World = new World();
         public readonly RpcBridge Rpc;
+        public readonly Players Players;
         public readonly List<Peer> Peers = new List<Peer>();
         public byte MyId;
         public byte Epoch;
@@ -49,7 +50,6 @@ namespace GearBlocksMultiplayer
         public int Repairs, StatesIn, SamplesIn, SamplesRefused;
 
         private readonly List<Transport> _transports = new List<Transport>();
-        private readonly LocalPlayerProbe _probe = new LocalPlayerProbe();
         private readonly HashSet<IntPtr> _held = new HashSet<IntPtr>();
         private readonly Dictionary<ushort, (byte player, double until)> _holds = new Dictionary<ushort, (byte, double)>();
         private readonly Dictionary<ushort, double> _claimed = new Dictionary<ushort, double>();
@@ -57,14 +57,14 @@ namespace GearBlocksMultiplayer
         private readonly Dictionary<ushort, uint> _suspects = new Dictionary<ushort, uint>();
         private readonly Dictionary<string, byte[]> _sentVariables = new Dictionary<string, byte[]>();
         private List<VariableAssetBase> _variables;
-        private Dictionary<ushort, byte> _snapshotOwners;
+        private Dictionary<ushort, (byte editor, byte user)> _snapshotOwners;
         private ushort _baseConstruction, _basePart;
         private bool _loadingSnapshot;
         private Reader _nextSnapshot; // received while the previous one was still loading
         private readonly string _password;
         private double _nextState, _nextProbe, _nextSecond, _nextDigest;
 
-        private Session(bool host, string password) { IsHost = host; _password = password ?? ""; Rpc = new RpcBridge(this); }
+        private Session(bool host, string password) { IsHost = host; _password = password ?? ""; Rpc = new RpcBridge(this); Players = new Players(this); }
 
         private Peer Host => Peers.FirstOrDefault(p => p.Id == 0);
 
@@ -132,7 +132,8 @@ namespace GearBlocksMultiplayer
                 {
                     // The scene goes on alone: remove the other characters and simulate everything here.
                     foreach (var p in s.Peers) s.RemoveCharacter(p.Id);
-                    foreach (var c in s.World.Tracks.Values.ToArray()) s.World.SetOwner(c, s.MyId);
+                    s.World.TakeOver();
+                    s.Players.GiveBack();
                 }
                 catch (Exception e) { Log.Exception("Stop", e); }
             }
@@ -164,7 +165,7 @@ namespace GearBlocksMultiplayer
 
         // ------------------------------------------------------------------ sending
 
-        private void SendTo(Peer p, byte[] raw, bool reliable = true)
+        public void SendTo(Peer p, byte[] raw, bool reliable = true)
         {
             if (p.Link == null) return;
             if (!reliable) { p.Link.Send(raw, false); BytesOut += raw.Length; return; }
@@ -188,7 +189,7 @@ namespace GearBlocksMultiplayer
             foreach (var p in Peers) if (p != except && p.Synced) SendTo(p, raw);
         }
 
-        private void SendState(byte[] raw, Peer except)
+        public void SendUnreliable(byte[] raw, Peer except)
         {
             foreach (var p in Peers) if (p != except && p.Ready) SendTo(p, raw, false);
         }
@@ -243,13 +244,18 @@ namespace GearBlocksMultiplayer
             foreach (var h in _holds.Where(h => h.Value.player == id).Select(h => h.Key).ToArray()) _holds.Remove(h);
             if (!SceneReady) return;
             RemoveCharacter(id);
-            foreach (var t in World.Tracks.Values.ToArray()) if (t.Owner == id) World.SetOwner(t, 0);
+            Players.Forget(id);
+            foreach (var t in World.Tracks.Values) if (t.Editor == id) World.SetEditor(t, 0);
         }
 
         private void RemoveCharacter(byte id)
         {
             foreach (var t in World.Tracks.Values.ToArray())
-                if (t.Construction.CharacterPlayerID == id) { Game.Destroy(t.Construction); }
+                if (t.Construction.CharacterPlayerID == id)
+                {
+                    if (id != MyId) World.SetColliders(t, true); // the game may use these objects again
+                    Game.Destroy(t.Construction);
+                }
             World.Rescan(MyId);
         }
 
@@ -263,7 +269,14 @@ namespace GearBlocksMultiplayer
             {
                 if (data[0] != (byte)Msg.Fragment)
                 {
-                    if ((Msg)data[0] == Msg.State && p.Authenticated) OnState(p, data);
+                    if (!p.Authenticated) return;
+                    if ((Msg)data[0] == Msg.State) OnState(p, data);
+                    else if ((Msg)data[0] == Msg.Aim && IsHost && SceneReady && data.Length > 1 && data[1] == Epoch)
+                    {
+                        var aim = new Reader(data);
+                        aim.ReadUInt16();
+                        Players.OnAim(p, aim);
+                    }
                     return;
                 }
                 int max = !IsHost ? Protocol.MaxMessageFromHost : p.Authenticated ? Protocol.MaxMessageFromClient : 4096;
@@ -296,6 +309,9 @@ namespace GearBlocksMultiplayer
                 case Msg.Pong: p.Ping = (Now - r.ReadDouble()) * 1000; break;
                 case Msg.Chat: OnChat(p, r); break;
                 case Msg.Rpc: OnRpc(p, r); break;
+                case Msg.Seat when IsHost:
+                    if (SceneReady && p.Synced && r.PeekEpoch() == Epoch) Players.OnSeat(p, r);
+                    break;
                 default:
                     if (IsHost) HandleOnHost(p, msg, r); else HandleOnGuest(p, msg, r);
                     break;
@@ -311,6 +327,7 @@ namespace GearBlocksMultiplayer
                     p.Ready = true;
                     AddMessage(p.Name + " est arrivé !");
                     SendOwners(World.Tracks.Values, p);
+                    Players.SendSeats(p);
                     foreach (var o in Peers) if (o != p && o.Ready) SendTo(o, new Writer(Msg.KeyframeRequest).Done());
                     ForceKeyframe();
                     break;
@@ -321,6 +338,9 @@ namespace GearBlocksMultiplayer
                     break;
                 }
                 case Msg.ResyncRequest: OnResyncRequest(p, r); break;
+                case Msg.Control: if (SceneReady) Players.OnControls(p, r); break;
+                case Msg.Use: if (SceneReady) Players.OnUse(p, r); break;
+                case Msg.Tool: if (SceneReady) Players.OnTool(p, r); break;
             }
         }
 
@@ -379,12 +399,17 @@ namespace GearBlocksMultiplayer
                 case Msg.Owners:
                     for (int n = r.ReadUInt16(); n > 0; n--)
                     {
-                        ushort id = r.ReadUInt16(); byte owner = r.ReadByte();
+                        ushort id = r.ReadUInt16(); byte editor = r.ReadByte();
                         var t = World.Find(id);
-                        if (t != null && !t.IsCharacter) World.SetOwner(t, owner);
+                        if (t != null) World.SetEditor(t, editor);
                     }
                     break;
                 case Msg.Digest: OnDigest(r); break;
+                case Msg.Seat: Players.OnSeat(null, r); break;
+                case Msg.Unseat:
+                    Players.LeaveSeat();
+                    Notify("Cette place est déjà prise.");
+                    break;
                 case Msg.ResyncData: OnResyncData(r); break;
                 case Msg.Variables: OnVariables(r); break;
                 case Msg.KeyframeRequest: ForceKeyframe(); break;
@@ -437,7 +462,7 @@ namespace GearBlocksMultiplayer
             w.Write((ushort)((Game.LastConstructionId + p.Id * IdBlock) % 65000));
             w.Write((ushort)((Game.LastPartId + p.Id * IdBlock) % 65000));
             w.Write((ushort)World.Tracks.Count);
-            foreach (var t in World.Tracks.Values) { w.Write(t.Id); w.Write(t.Owner); }
+            foreach (var t in World.Tracks.Values) { w.Write(t.Id); w.Write(t.Editor); w.Write(t.User); }
             w.Blob(scene);
             SendTo(p, w.Done());
             p.Synced = true; p.Ready = false;
@@ -449,12 +474,12 @@ namespace GearBlocksMultiplayer
         {
             Epoch = r.ReadByte();
             _baseConstruction = r.ReadUInt16(); _basePart = r.ReadUInt16();
-            _snapshotOwners = new Dictionary<ushort, byte>();
-            for (int n = r.ReadUInt16(); n > 0; n--) { ushort id = r.ReadUInt16(); _snapshotOwners[id] = r.ReadByte(); }
+            _snapshotOwners = new Dictionary<ushort, (byte, byte)>();
+            for (int n = r.ReadUInt16(); n > 0; n--) { ushort id = r.ReadUInt16(); _snapshotOwners[id] = (r.ReadByte(), r.ReadByte()); }
             var scene = r.Blob();
             SceneReady = false;
             _suspects.Clear(); _claimed.Clear();
-            World.Clear();
+            World.Clear(); Players.Clear();
             foreach (var p in Peers) p.ClockOffset = double.MinValue;
             Notify("Chargement de la scène...");
             _loadingSnapshot = true;
@@ -473,7 +498,7 @@ namespace GearBlocksMultiplayer
             }
             SceneReady = false;
             Epoch++;
-            World.Clear(); _holds.Clear();
+            World.Clear(); _holds.Clear(); Players.Clear();
             foreach (var p in Peers) { p.Synced = p.Ready = false; if (p.Authenticated) SendTo(p, new Writer(Msg.HostLoading).Done()); }
         }
 
@@ -488,7 +513,7 @@ namespace GearBlocksMultiplayer
             World.Rescan(0);
             foreach (var t in World.Tracks.Values)
             {
-                if (_snapshotOwners.TryGetValue(t.Id, out byte owner)) t.Owner = owner;
+                if (_snapshotOwners.TryGetValue(t.Id, out var who)) { t.Editor = who.editor; t.User = who.user; }
                 t.Dirty = true;
             }
         }
@@ -518,6 +543,7 @@ namespace GearBlocksMultiplayer
             SendTo(host, w.Done());
             ForceKeyframe();
             Notify("En jeu avec " + host.Name + " !");
+            Overlay.Close(); // opened in the main menu, it would keep the keys of the game disabled
         }
 
         // ------------------------------------------------------------------ actions
@@ -562,7 +588,7 @@ namespace GearBlocksMultiplayer
             AddMessage(name + " : " + text);
         }
 
-        // ------------------------------------------------------------------ ownership
+        // ------------------------------------------------------------------ who simulates, who builds
 
         public bool OwnsForRpc(Construction c)
         {
@@ -570,13 +596,13 @@ namespace GearBlocksMultiplayer
             return t == null || t.Owner == MyId;
         }
 
-        public void WantOwnership(Construction c)
+        /// <summary>The last player to use something controls it when nobody sits in it.</summary>
+        public void SetUser(Construction c, byte player)
         {
             var t = World.Find(c);
-            if (t == null || t.Owner == MyId || t.IsCharacter || !SceneReady) return;
-            if (_claimed.TryGetValue(t.Id, out double next) && Now < next) return;
-            _claimed[t.Id] = Now + 0.3;
-            Claim(new List<ushort> { t.Id }, false);
+            if (t == null || t.User == player) return;
+            t.User = player;
+            Players.AssignControls();
         }
 
         private void Claim(List<ushort> ids, bool hold)
@@ -588,17 +614,17 @@ namespace GearBlocksMultiplayer
             SendTo(Host, w.Done());
         }
 
-        /// <summary>Host only: hands a construction over unless somebody else is sitting in it, holding or editing it.</summary>
+        /// <summary>Host only: lets a player move a frozen construction, unless somebody else is building it.</summary>
         private void Grant(byte player, ushort id, bool hold)
         {
             var t = World.Find(id);
             if (t == null) return;
             World.Refresh(t);
-            if (t.IsCharacter) return;
+            if (t.IsCharacter || !t.Frozen) return;
             if (_holds.TryGetValue(id, out var h) && h.player != player && Now < h.until) return;
             if (hold) _holds[id] = (player, Now + HoldSeconds);
-            if (t.Owner == player) return;
-            World.SetOwner(t, player);
+            if (t.Editor == player) return;
+            World.SetEditor(t, player);
             SendOwners(new[] { t }, null);
         }
 
@@ -607,20 +633,20 @@ namespace GearBlocksMultiplayer
             var list = tracks.ToArray();
             var w = new Writer(Msg.Owners);
             w.Write((ushort)list.Length);
-            foreach (var t in list) { w.Write(t.Id); w.Write(t.Owner); }
+            foreach (var t in list) { w.Write(t.Id); w.Write(t.Editor); }
             if (only != null) SendTo(only, w.Done()); else SendToSynced(w.Done(), null);
         }
 
         private void ProbeLocalPlayer()
         {
-            _probe.Collect(_held);
+            Players.Update(_held);
             if (_held.Count == 0) return;
             var ids = new List<ushort>();
             foreach (var ptr in _held)
             {
                 var t = World.Find(new Construction(ptr));
                 if (t == null || t.IsCharacter) continue;
-                if (t.Owner == MyId && _claimed.TryGetValue(t.Id, out double next) && Now < next) continue; // renew the hold from time to time
+                if (t.Editor == MyId && _claimed.TryGetValue(t.Id, out double next) && Now < next) continue; // renew the hold from time to time
                 _claimed[t.Id] = Now + HoldSeconds / 3;
                 ids.Add(t.Id);
             }
@@ -648,10 +674,10 @@ namespace GearBlocksMultiplayer
             Writer w = null;
             ushort seat = World.NoPart;
             Pose3 seatPose = default;
-            if (_probe.Seat != null)
+            if (Players.Seat != null)
             {
-                seat = _probe.Seat.ID;
-                _probe.Seat.transform.GetPositionAndRotation(out var sp, out var sr);
+                seat = Players.Seat.ID;
+                Players.Seat.transform.GetPositionAndRotation(out var sp, out var sr);
                 seatPose = new Pose3(sp, sr);
             }
 
@@ -675,7 +701,7 @@ namespace GearBlocksMultiplayer
 
                     var d = Pose3.Sub(pose.P, origin);
                     bool fits = countAt >= 0 && Math.Abs(d.x) < Quantize.PositionRange && Math.Abs(d.y) < Quantize.PositionRange && Math.Abs(d.z) < Quantize.PositionRange;
-                    if (w != null && w.Length > UnreliableSize) { if (countAt >= 0) w.PatchUInt16(countAt, count); SendState(w.Done(), null); w = null; fits = false; countAt = -1; }
+                    if (w != null && w.Length > UnreliableSize) { if (countAt >= 0) w.PatchUInt16(countAt, count); SendUnreliable(w.Done(), null); w = null; fits = false; countAt = -1; }
                     if (!fits)
                     {
                         if (countAt >= 0) w.PatchUInt16(countAt, count);
@@ -695,7 +721,7 @@ namespace GearBlocksMultiplayer
                 }
                 if (countAt >= 0) w.PatchUInt16(countAt, count);
             }
-            if (w != null) SendState(w.Done(), null);
+            if (w != null) SendUnreliable(w.Done(), null);
         }
 
         private void OnState(Peer p, byte[] data)
@@ -709,7 +735,7 @@ namespace GearBlocksMultiplayer
             {
                 sender = p.Id;
                 data[1] = p.Id;
-                SendState(data, p);
+                SendUnreliable(data, p);
             }
             var from = IsHost ? p : Peers.FirstOrDefault(o => o.Id == sender);
             if (from == null) return;
@@ -807,7 +833,7 @@ namespace GearBlocksMultiplayer
                 bool send = t != null && !t.IsCharacter;
                 w.Write(id); w.Write(send);
                 if (!send) continue;
-                w.Write(t.Owner); w.Write(t.Construction.BuilderPlayerID);
+                w.Write(t.Editor); w.Write(t.User); w.Write(t.Construction.BuilderPlayerID);
                 w.Blob(Game.SaveConstruction(t.Construction));
                 t.ForceSend = true;
             }
@@ -816,11 +842,11 @@ namespace GearBlocksMultiplayer
 
         private void OnResyncData(Reader r)
         {
-            var add = new List<(ushort id, byte owner, byte builder, byte[] data)>();
+            var add = new List<(ushort id, byte editor, byte user, byte builder, byte[] data)>();
             for (int n = r.ReadUInt16(); n > 0; n--)
             {
                 ushort id = r.ReadUInt16();
-                if (r.ReadBoolean()) add.Add((id, r.ReadByte(), r.ReadByte(), r.Blob()));
+                if (r.ReadBoolean()) add.Add((id, r.ReadByte(), r.ReadByte(), r.ReadByte(), r.Blob()));
                 var t = World.Find(id);
                 if (t != null && !t.IsCharacter) Game.Destroy(t.Construction);
                 Repairs++;
@@ -834,7 +860,7 @@ namespace GearBlocksMultiplayer
             }
             Game.LastConstructionId = c; Game.LastPartId = p;
             World.Rescan(0);
-            foreach (var a in add) { var t = World.Find(a.id); if (t != null) t.Owner = a.owner; }
+            foreach (var a in add) { var t = World.Find(a.id); if (t != null) { t.User = a.user; World.SetEditor(t, a.editor); } }
         }
 
         // ------------------------------------------------------------------ shared settings
@@ -919,15 +945,18 @@ namespace GearBlocksMultiplayer
             {
                 _nextProbe = Now + 0.1;
                 ProbeLocalPlayer();
-                if (Plugin.SharedBuilding.Value) World.ShareBuilding();
+                World.Watch(Plugin.SharedBuilding.Value);
             }
+            Players.Flush();
             if (Now >= _nextState) { _nextState = Math.Max(_nextState + 1.0 / Plugin.SendRate.Value, Now); SendPoses(); }
             if (IsHost && Now >= _nextDigest) { _nextDigest = Now + DigestPeriod; SendDigest(); SendVariables(); }
         }
 
         public void FixedUpdate()
         {
-            if (SceneReady) World.ApplyRemote(RenderTime);
+            if (!SceneReady) return;
+            World.ApplyRemote(RenderTime);
+            Players.FixedUpdate();
         }
 
         /// <summary>Guest: ask for the whole scene as if joining again.</summary>

@@ -22,7 +22,8 @@
 ## Features
 
 - **Build together**: spawning, duplicating, attaching, painting, resizing, freezing and destroying is seen by everybody.
-- **Drive without lag**: the vehicle you drive is simulated on your PC, then sent to the others.
+- **Drive any vehicle**, yours or somebody else's: the controls answer to whoever sits in it.
+- **Share the same physics**: the host simulates everything, so vehicles really crash, push and tow each other.
 - **See the other players**, on foot or at the wheel, with their name above them.
 - **Join through Steam**, with no port to open, or by IP address.
 - **Join at any time**: the host's scene is sent as it is. You can leave and come back.
@@ -53,13 +54,16 @@ The scene belongs to the host, who saves it. When the host changes level, everyb
 
 ## Known limits
 
-- Crashes between vehicles driven by two different players are approximate.
+- A guest drives with a slight delay, since their controls travel to the host and back. The best host is the player with the best connection and PC.
+- The character of another player is not solid: you walk through it.
 - Undo history is cleared when another player changes the scene. The game is designed that way.
-- Displays and logic modules of a machine driven by somebody else may show other values than on their screen.
+- Displays and logic modules of a machine may show other values for a guest than for the host.
 - Lua scripts and scenarios are not synchronised.
 - A game update can break the mod until its next version.
 
 ## Help
+
+Stuck, in a vehicle or anywhere else? F8 → *Reset le joueur* gets you out of everything and back to the start.
 
 Open an [issue](https://github.com/popgreenABS/GearBlocksMultiplayer/issues/new/choose) with `BepInEx/LogOutput.log` **from every player**.
 It contains player names, so read it before sending it.

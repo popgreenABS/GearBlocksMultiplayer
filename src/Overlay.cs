@@ -12,7 +12,7 @@ namespace GearBlocksMultiplayer
     {
         private const float MessageSeconds = 8;
         public static double LastMessageAt = double.MinValue;
-        private static bool _open;
+        private static bool _open, _counted;
         private static Rect _window = new Rect(30, 60, 420, 520);
         private static GUI.WindowFunction _draw;
         private static string _address, _port, _password = "", _chat = "";
@@ -35,12 +35,16 @@ namespace GearBlocksMultiplayer
         internal static void SetOpen(bool open)
         {
             _open = open;
+            if (open == _counted) return;
             // The game releases the mouse and ignores its own shortcuts while one of its windows is shown: count as one.
             if (_input == null) _input = Game.Scene<InputController>();
-            if (_input == null) return;
-            var showing = _input.numInGameGUIShowingVar;
-            if (showing != null) showing.Value = Math.Max(0, showing.Value + (open ? 1 : -1));
+            var showing = _input == null ? null : _input.numInGameGUIShowingVar;
+            if (showing == null) { _counted = false; return; }
+            showing.Value = Math.Max(0, showing.Value + (open ? 1 : -1));
+            _counted = open;
         }
+
+        public static void Close() { if (_open) SetOpen(false); }
 
         private static float Scale => Math.Max(1f, Screen.height / 900f);
         private static float ScreenHeight => Screen.height / Scale;
@@ -119,6 +123,8 @@ namespace GearBlocksMultiplayer
             if (Session.Status != "") GUILayout.Label(Session.Status, None);
             GUILayout.Space(6);
             if (s == null) DrawOffline(); else DrawOnline(s);
+            GUILayout.Space(6);
+            if (Game.InScene && GUILayout.Button("Reset le joueur (sortir et revenir au départ)", None)) { PlayerReset.Run(); Close(); }
             GUILayout.Space(6);
             GUILayout.Label("F8 pour fermer. Tout le monde doit avoir le même mod et la même version du jeu.", None);
         }

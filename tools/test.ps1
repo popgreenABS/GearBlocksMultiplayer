@@ -12,6 +12,8 @@
     c  a guest leaves and comes back, then the host changes level (try it with -Level 'save:<name of a saved scene>')
     d  sitting in a vehicle and driving, Steam messages, menus
     e  takes the pictures of the README, in test-output (choose the place with -Level, the vehicle with GBMP_VEHICLE)
+    f  everybody drives their own vehicle, then the one of the other, then with somebody standing in the way
+    g  grabbing what the host simulates, a seat already taken, resetting the player
 
 .EXAMPLE
     tools\test.ps1 a
@@ -19,7 +21,7 @@
     tools\test.ps1 -CompareOnly test-output
 #>
 param(
-    [ValidateSet('a', 'b', 'c', 'd', 'e')] [string]$Scenario = 'a',
+    [ValidateSet('a', 'b', 'c', 'd', 'e', 'f', 'g')] [string]$Scenario = 'a',
     [string]$Level = 'Flat Plane',
     [int]$Seconds = 55,
     [string]$CompareOnly

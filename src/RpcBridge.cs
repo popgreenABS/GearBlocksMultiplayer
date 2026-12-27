@@ -26,6 +26,8 @@ namespace GearBlocksMultiplayer
         private readonly Session _session;
         private readonly Dictionary<IntPtr, RpcKind?> _kinds = new Dictionary<IntPtr, RpcKind?>();
         private bool _applying;
+        private bool _forcing;
+        private readonly Dictionary<uint, string> _names = new Dictionary<uint, string>();
         public int RequestDepth;
         public int Sent, Applied, Missing;
 
@@ -73,9 +75,13 @@ namespace GearBlocksMultiplayer
                 case RpcKind.HostOnly:
                     if (!_session.IsHost) return false;
                     break;
-                case RpcKind.Global: break;
+                case RpcKind.Global:
+                    // Damage comes from the physics, which only the host runs. Payloads start with the player and the cause.
+                    if (!_session.IsHost && RequestDepth == 0 && data != null && data.Length > 1 && data[1] == (byte)InvokedBy.Damage) return false;
+                    break;
                 case RpcKind.Part:
-                    if (RequestDepth == 0 && !_session.OwnsForRpc(construction)) return false;
+                    if (RequestDepth == 0 && !_forcing && !_session.OwnsForRpc(construction)) return false;
+                    if (RequestDepth > 0 && NameOf(handle) == "FromServer_SetIsActivated") _session.SetUser(construction, _session.MyId);
                     break;
                 default: return true;
             }
@@ -84,13 +90,38 @@ namespace GearBlocksMultiplayer
         }
 
         /// <summary>The game is about to run a "player to server" method. Returns false to prevent it.</summary>
-        public bool OnRequest(uint handle)
+        public bool OnRequest(uint handle, Il2CppStructArray<byte> data)
         {
-            if (!_applying && RequestDepth > 0) return true;
             var kind = Classify(handle, out var construction);
             if (_applying) return kind == RpcKind.Local;
-            if (kind == RpcKind.Part && construction != null) _session.WantOwnership(construction);
+            if (kind == RpcKind.Part && !_session.IsHost && NameOf(handle) == ControlMethod) _session.Players.OnLocalControl(handle, data);
             return true;
+        }
+
+        private const string ControlMethod = "ToServer_SetControlValue";
+
+        private string NameOf(uint handle)
+        {
+            if (_names.TryGetValue(handle, out var name)) return name;
+            if (!NetworkRemoteMethods.remoteMethods.TryGetValue(handle, out var d) || d == null) return "";
+            return _names[handle] = d.Method.Name;
+        }
+
+        public bool IsControl(uint handle) => Classify(handle, out _) == RpcKind.Part && NameOf(handle) == ControlMethod;
+
+        /// <summary>Runs a method of the game on this machine only.</summary>
+        public void RunHere(uint handle, byte[] data)
+        {
+            if (NetworkRemoteMethods.remoteMethods.ContainsKey(handle))
+                SingletonMonoBehaviour<NetworkRemoteMethods>.Instance.CallRemoteMethod(handle, new Il2CppStructArray<byte>(data));
+        }
+
+        /// <summary>What the action broadcasts reaches the others even if it does not come from the player.</summary>
+        public void Force(Action action)
+        {
+            _forcing = true;
+            try { action(); }
+            finally { _forcing = false; }
         }
 
         private void Send(uint handle, Il2CppStructArray<byte> data)
@@ -98,6 +129,7 @@ namespace GearBlocksMultiplayer
             var w = new Writer(Msg.Rpc);
             w.Write(_session.MyId);
             w.Write(_session.Epoch);
+            w.Write(RequestDepth > 0);
             // New parts and constructions are numbered from these counters: with the same start, all machines get the same IDs.
             w.Write(Game.LastConstructionId);
             w.Write(Game.LastPartId);
@@ -120,11 +152,12 @@ namespace GearBlocksMultiplayer
 
         public void Apply(byte sender, Reader r)
         {
+            bool byPlayer = r.ReadBoolean();
             ushort lastConstruction = r.ReadUInt16(), lastPart = r.ReadUInt16();
             uint handle = r.ReadUInt32();
             var data = r.Blob();
 
-            var kind = Classify(handle, out _);
+            var kind = Classify(handle, out var construction);
             if (kind == RpcKind.Local || kind == RpcKind.Level || (kind == RpcKind.HostOnly && sender != 0)) { Missing++; return; }
 
             _session.World.Rescan(_session.MyId); // what was created here since the last frame is ours, not the sender's
@@ -136,6 +169,7 @@ namespace GearBlocksMultiplayer
             {
                 SingletonMonoBehaviour<NetworkRemoteMethods>.Instance.CallRemoteMethod(handle, new Il2CppStructArray<byte>(data));
                 Applied++;
+                if (byPlayer && kind == RpcKind.Part && NameOf(handle) == "FromServer_SetIsActivated") _session.SetUser(construction, sender);
             }
             catch (Exception e) { Log.Exception("Rpc " + handle.ToString("x"), e); }
             finally

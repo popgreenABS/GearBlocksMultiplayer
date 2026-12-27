@@ -47,6 +47,14 @@ namespace GearBlocksMultiplayer
 
         public static Player LocalPlayer => IDMonoBehaviour<Player>.GetInstance(LocalPlayerId);
 
+        public static bool HasCharacter(byte player)
+        {
+            var list = new List<(ushort key, IntPtr value)>();
+            Raw.Dictionary(IDMonoBehaviour<Construction>.Instances.Pointer, list);
+            foreach (var (_, ptr) in list) if (new Construction(ptr).CharacterPlayerID == player) return true;
+            return false;
+        }
+
         public static ushort LastConstructionId
         {
             get => IDMonoBehaviour<Construction>.lastAllocedID;
@@ -124,45 +132,30 @@ namespace GearBlocksMultiplayer
             v.Deserialize(new Il2CppSystem.IO.BinaryReader(new Il2CppSystem.IO.MemoryStream(new Il2CppStructArray<byte>(data))));
     }
 
-    /// <summary>What the local player is holding on to: these constructions must be simulated here.</summary>
+    /// <summary>Where the local player sits, and what they are building.</summary>
     internal sealed class LocalPlayerProbe
     {
         private Player _player;
         private PlayerLocker _locker;
-        private GrabberTool _grabber;
         private PartSelection _selection;
-        private Targeter _targeter;
-        private PartDescriptor _grabbed;
         private readonly List<IntPtr> _ptrs = new List<IntPtr>();
 
         public PartDescriptor Seat { get; private set; }
+        public PlayerLocker Locker => _locker;
 
-        public void Collect(HashSet<IntPtr> constructions)
+        public void Collect(HashSet<IntPtr> building)
         {
-            constructions.Clear();
+            building.Clear();
             Seat = null;
             var p = Game.LocalPlayer;
             if (p == null) { _player = null; return; }
-            if (_player == null || _player.Pointer != p.Pointer || _grabber == null || _locker == null)
+            if (_player == null || _player.Pointer != p.Pointer || _locker == null || _selection == null)
             {
                 _player = p;
                 _locker = p.GetComponentInChildren<PlayerLocker>(true);
-                _grabber = p.GetComponentInChildren<GrabberTool>(true);
                 _selection = p.GetComponentInChildren<PartSelection>(true);
-                _targeter = p.targeter;
             }
-            if (_locker != null && _locker.IsLocked)
-            {
-                Seat = _locker.LockedTo;
-                Add(constructions, Seat);
-            }
-            if (_grabber != null && _grabber.isGrabbing)
-            {
-                if (_grabbed == null && _targeter != null) _grabbed = _targeter.targetedPart;
-                Add(constructions, _grabbed);
-            }
-            else _grabbed = null;
-            if (_targeter != null && _targeter.prevUseHeld) Add(constructions, _targeter.useablePart);
+            if (_locker != null && _locker.IsLocked) Seat = _locker.LockedTo;
             if (_selection != null)
             {
                 Raw.Set(_selection.SelectedParts.Pointer, _ptrs);
@@ -176,17 +169,9 @@ namespace GearBlocksMultiplayer
                     var c = Raw.Ptr(comp, Raw.Offset(Raw.Class(comp), "parentConstruction"));
                     if (c == IntPtr.Zero || c == last) continue;
                     last = c;
-                    // A selection left on a running machine must not stop the others from using it.
-                    if (new Construction(c).IsFrozen) constructions.Add(c);
+                    if (new Construction(c).IsFrozen) building.Add(c);
                 }
             }
-        }
-
-        private static void Add(HashSet<IntPtr> set, PartDescriptor part)
-        {
-            if (part == null) return;
-            var c = part.ParentConstruction;
-            if (c != null) set.Add(c.Pointer);
         }
     }
 }
