@@ -1,0 +1,21 @@
+# Build output
+bin/
+obj/
+dist/
+
+# Local settings
+GameDir.props
+.vs/
+.vscode/
+.idea/
+*.user
+
+# Never publish files coming from the game or generated from it
+interop/
+SmashHammer*.dll
+GameAssembly.dll
+global-metadata.dat
+
+# Test output
+test-output/
+*.log
